@@ -4,6 +4,27 @@ import Timeline from "@/components/about/Timeline";
 import PlateGallery from "@/components/about/PlateGallery";
 import AuthorRoster from "@/components/about/AuthorRoster";
 
+/* Partner badges for the Partners section. Each badge already draws its own
+   white rounded frame, so the page shows them bare at one shared height
+   rather than inside another card. width/height are the badge's native size,
+   kept for its aspect ratio. Add a partner by adding an entry. */
+const PARTNERS = [
+  {
+    href: "https://gomonkeymate.com/en/servicios/fishyology-p89zj9?utm_source=badge&utm_medium=referral&utm_campaign=fishyology-p89zj9",
+    badge: "https://gomonkeymate.com/api/badge/empresa/fishyology-p89zj9.svg?lang=en&theme=light",
+    alt: "Find us on GoMonkeyMate",
+    width: 180,
+    height: 56,
+  },
+  {
+    href: "https://makakami.com.my/app/fishyology",
+    badge: "https://makakami.com.my/badge/fishyology.svg",
+    alt: "Listed on MakaKami",
+    width: 150,
+    height: 40,
+  },
+];
+
 export default function AboutPage() {
   const plates = getGalleryPlates();
 
@@ -88,6 +109,51 @@ export default function AboutPage() {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* 2c. PARTNERS. Badges from the platforms that list Fishyology. Each partner
+          supplies its own badge image and tracking link, so they are used as given;
+          add another in PARTNERS at the top of this file. */}
+      <section
+        aria-labelledby="partners-heading"
+        className="border-b border-abyss/10 py-12 md:py-14 px-6 md:px-16"
+      >
+        <div className="max-w-7xl mx-auto text-center">
+          <span className="text-abyss/70 font-bold tracking-widest uppercase mb-3 block text-sm">
+            Find Us Elsewhere
+          </span>
+          <h2
+            id="partners-heading"
+            className="text-4xl md:text-6xl font-black uppercase tracking-tight text-abyss mb-4"
+          >
+            Partners
+          </h2>
+          <p className="text-abyss/60 text-lg md:text-xl font-medium max-w-2xl mx-auto mb-8 md:mb-10">
+            Book a trip or discover Fishyology on the platforms we work with.
+          </p>
+          <ul className="flex flex-wrap items-center justify-center gap-4 md:gap-6">
+            {PARTNERS.map((p) => (
+              <li key={p.href}>
+                <a
+                  href={p.href}
+                  target="_blank"
+                  rel="noopener"
+                  className="block rounded-[10px] transition-transform duration-300 motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tuna focus-visible:ring-offset-2"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element -- partner-hosted SVG badge, used as supplied */}
+                  <img
+                    src={p.badge}
+                    alt={p.alt}
+                    width={p.width}
+                    height={p.height}
+                    loading="lazy"
+                    className="block h-12 w-auto"
+                  />
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
