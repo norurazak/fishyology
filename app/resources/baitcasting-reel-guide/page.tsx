@@ -12,7 +12,7 @@ const description =
   "Shimano, Daiwa, Abu Garcia, Okuma, Quantum and Pflueger side by side – braking systems, frame materials, drag, line capacity and tropical maintenance costs, for jungle rivers, lily pads and brackish estuaries.";
 
 const HERO_IMAGE =
-  "https://res.cloudinary.com/dub3h3elq/image/upload/v1788742059/Fishyology_Baitcaster_Master_Resources_azawye.jpg";
+  "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140407/Baitcaster_Schematics_bdrfhi.jpg";
 
 export const metadata: Metadata = {
   title: "Baitcasting Reel Master Guide",

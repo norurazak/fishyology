@@ -12,7 +12,7 @@ const description =
   "A side-by-side spec sheet for Shimano, Daiwa, Banax, Miya Epoch and Penn electric reels — motors, power architecture, drag, line capacity and Malaysia-specific service costs, for deep dropping Luconia Shoals, working Kertang out of wrecks, and everything down to Tai Rubber in 50 metres.";
 
 const HERO_IMAGE =
-  "https://res.cloudinary.com/dub3h3elq/image/upload/v1788742059/Fishyology_Electric_Reel_Master_Resources_hh7t2y.jpg";
+  "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140405/Electric_Reel_Schematics_td2bts.jpg";
 
 export const metadata: Metadata = {
   title: "Electric Reel Master Guide",

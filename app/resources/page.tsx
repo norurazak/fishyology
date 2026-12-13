@@ -28,7 +28,8 @@ interface ResourceEntry {
   category: string;
   summary: string;
   tag: string;
-  href: string;
+  /** Leave out for a guide that isn't written yet; the card then shows as coming soon. */
+  href?: string;
   image?: string;
 }
 
@@ -36,42 +37,84 @@ const resources: ResourceEntry[] = [
   {
     slug: "spinning-reel-guide",
     title: "Spinning Reel Master Guide",
-    category: "Rod & Reel Sizing",
+    category: "Fishing Reel Guide",
     summary:
       "70+ series compared across Shimano, Daiwa, Abu Garcia and Penn — an interactive spec sheet with line capacity, Malaysia-specific maintenance costs, and buying logic.",
-    tag: "Interactive Guide",
+    tag: "Reel Guide",
     href: "/resources/spinning-reel-guide",
-    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1788587308/Fishyology_Spinning_Reel_Master_Resources_yzsa2i.jpg",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140406/Spinning_Reel_Schematics_whda3i.jpg",
   },
   {
     slug: "baitcasting-reel-guide",
     title: "Baitcasting Reel Master Guide",
-    category: "Rod & Reel Sizing",
+    category: "Fishing Reel Guide",
     summary:
       "55 series compared across Shimano, Daiwa, Abu Garcia, Okuma, Quantum and Pflueger — braking systems, frame materials, drag, and Malaysia-specific maintenance costs for jungle rivers, lily pads and brackish estuaries.",
-    tag: "Interactive Guide",
+    tag: "Reel Guide",
     href: "/resources/baitcasting-reel-guide",
-    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1788742059/Fishyology_Baitcaster_Master_Resources_azawye.jpg",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140407/Baitcaster_Schematics_bdrfhi.jpg",
   },
   {
     slug: "overhead-reel-guide",
     title: "Overhead Reel Master Guide",
-    category: "Rod & Reel Sizing",
+    category: "Fishing Reel Guide",
     summary:
       "53 series compared across Shimano, Daiwa, Abu Garcia, Penn, Okuma, Accurate and Studio Ocean Mark — drag systems, PE capacity, and buying logic for slow pitch jigging, bottom dropping and big game.",
-    tag: "Interactive Guide",
+    tag: "Reel Guide",
     href: "/resources/overhead-reel-guide",
-    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1788742059/Fishyology_Overhead_Reel_Master_Resources_xebjoc.jpg",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140405/Overhead_Reel_Schematics_ptnb1w.jpg",
   },
   {
     slug: "electric-reel-guide",
     title: "Electric Reel Master Guide",
-    category: "Rod & Reel Sizing",
+    category: "Fishing Reel Guide",
     summary:
       "19 series compared across Shimano, Daiwa, Banax, Miya Epoch and Penn electric reels — motors, power architecture, drag and line capacity, from palmable jigging setups to industrial 24V deck winches.",
-    tag: "Interactive Guide",
+    tag: "Reel Guide",
     href: "/resources/electric-reel-guide",
-    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1788742059/Fishyology_Electric_Reel_Master_Resources_hh7t2y.jpg",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140405/Electric_Reel_Schematics_td2bts.jpg",
+  },
+
+  // Rod guides are not written yet; each shows as a coming-soon card until it gets an href.
+  {
+    slug: "spinning-rod-guide",
+    title: "Spinning Rod Guide",
+    category: "Fishing Rod Guide",
+    summary: "Length, power and action for spinning rods, matched to the reels in the spinning reel guide.",
+    tag: "Rod Guide",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140401/Spinning_Rod_kd0wuu.jpg",
+  },
+  {
+    slug: "baitcasting-rod-guide",
+    title: "Baitcasting Rod Guide",
+    category: "Fishing Rod Guide",
+    summary: "Length, power and action for baitcasting rods, matched to the reels in the baitcasting reel guide.",
+    tag: "Rod Guide",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140400/Baitcasting_Rod_dpd9lk.jpg",
+  },
+  {
+    slug: "spinning-jigging-rod-guide",
+    title: "Jigging Rod Guide: Spinning",
+    category: "Fishing Rod Guide",
+    summary: "Jigging rods built for spinning reels, from light jigs to heavier offshore work.",
+    tag: "Rod Guide",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140400/Jigging_Rod_-_Spinning_kvei6l.jpg",
+  },
+  {
+    slug: "overhead-jigging-rod-guide",
+    title: "Jigging Rod Guide: Overhead",
+    category: "Fishing Rod Guide",
+    summary: "Jigging rods built for overhead reels, from slow pitch to deep dropping.",
+    tag: "Rod Guide",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140400/Jigging_Rod_-_Overhead_jauoak.jpg",
+  },
+  {
+    slug: "fly-fishing-rod-guide",
+    title: "Fly Fishing Rod Guide",
+    category: "Fishing Rod Guide",
+    summary: "Rod weights, lengths and actions for fly fishing, and how to match them to line and target.",
+    tag: "Rod Guide",
+    image: "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140400/Flyfishing_Rod_ydt1m5.jpg",
   },
 ];
 
@@ -106,7 +149,7 @@ const gettingStarted: GettingStartedEntry[] = [
     icon: Ruler,
     iconBg: "#121212",
     iconColor: "#FFFFFF",
-    href: "#rod-reel-sizing",
+    href: "#fishing-reel-guide",
   },
   {
     slug: "casting-fundamentals",
@@ -181,7 +224,7 @@ export default function ResourcesPage() {
             with more angles on the way.
           </p>
           <Link
-            href="#rod-reel-sizing"
+            href="#fishing-reel-guide"
             className="btn-primary group relative inline-flex items-center gap-3 px-8 py-4 rounded-[1.5rem] font-bold text-lg hover:scale-[1.03] shadow-2xl"
           >
             <span className="relative z-10">Explore the Guides</span>
@@ -269,41 +312,59 @@ export default function ResourcesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {resources
                 .filter((r) => r.category === category)
-                .map((r) => (
-                  <Link
-                    key={r.slug}
-                    href={r.href}
-                    className="group flex flex-col bg-white border border-abyss/10 rounded-xl shadow-sm hover:shadow-xl transition-[box-shadow,transform] duration-500 motion-safe:hover:-translate-y-1 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-abyss focus-visible:ring-offset-4 focus-visible:ring-offset-[#FFFFFF]"
-                  >
-                    <div className="relative aspect-[4/3] bg-abyss flex items-center justify-center overflow-hidden">
-                      {r.image ? (
-                        <img
-                          {...cloudinaryImage(r.image, { sizes: "(max-width: 768px) 100vw, 33vw", quality: "auto:best" })}
-                          alt=""
-                          className="absolute inset-0 w-full h-full object-cover"
-                        />
-                      ) : (
-                        <>
-                          <div className="absolute top-0 right-0 w-40 h-40 bg-tuna/20 rounded-full blur-[60px] -translate-y-1/3 translate-x-1/4" />
-                          <Wrench aria-hidden="true" className="w-12 h-12 text-[#FFFFFF]/70 relative z-10" strokeWidth={1.5} />
-                        </>
-                      )}
+                .map((r) => {
+                  const inner = (
+                    <>
+                      <div className="relative aspect-[4/3] bg-abyss flex items-center justify-center overflow-hidden">
+                        {r.image ? (
+                          <img
+                            {...cloudinaryImage(r.image, { sizes: "(max-width: 768px) 100vw, 33vw", quality: "auto:best" })}
+                            alt=""
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                        ) : (
+                          <>
+                            <div className="absolute top-0 right-0 w-40 h-40 bg-tuna/20 rounded-full blur-[60px] -translate-y-1/3 translate-x-1/4" />
+                            <Wrench aria-hidden="true" className="w-12 h-12 text-[#FFFFFF]/70 relative z-10" strokeWidth={1.5} />
+                          </>
+                        )}
+                      </div>
+                      <div className="flex flex-col flex-1 p-6">
+                        <span className="inline-block self-start bg-abyss/5 text-abyss/80 text-xs font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-md mb-3">
+                          {r.tag}
+                        </span>
+                        <h3 className={`text-xl font-serif font-bold text-abyss leading-tight ${r.href ? "group-hover:underline underline-offset-4" : ""} mb-2`}>
+                          {r.title}
+                        </h3>
+                        <p className="text-sm text-abyss/60 leading-relaxed line-clamp-3 flex-1">{r.summary}</p>
+                        {r.href ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-tuna mt-4">
+                            Read the guide
+                            <ArrowRight aria-hidden="true" className="w-3.5 h-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-abyss/60 mt-4">
+                            <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-abyss/40 motion-safe:animate-pulse"></span>
+                            Coming Soon
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  );
+                  return r.href ? (
+                    <Link
+                      key={r.slug}
+                      href={r.href}
+                      className="group flex flex-col bg-white border border-abyss/10 rounded-xl shadow-sm hover:shadow-xl transition-[box-shadow,transform] duration-500 motion-safe:hover:-translate-y-1 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-abyss focus-visible:ring-offset-4 focus-visible:ring-offset-[#FFFFFF]"
+                    >
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div key={r.slug} className="flex flex-col bg-white border border-abyss/10 rounded-xl shadow-sm overflow-hidden">
+                      {inner}
                     </div>
-                    <div className="flex flex-col flex-1 p-6">
-                      <span className="inline-block self-start bg-abyss/5 text-abyss/80 text-xs font-extrabold uppercase tracking-widest px-2.5 py-1 rounded-md mb-3">
-                        {r.tag}
-                      </span>
-                      <h3 className="text-xl font-serif font-bold text-abyss leading-tight group-hover:underline underline-offset-4 mb-2">
-                        {r.title}
-                      </h3>
-                      <p className="text-sm text-abyss/60 leading-relaxed line-clamp-3 flex-1">{r.summary}</p>
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-tuna mt-4">
-                        Read the guide
-                        <ArrowRight aria-hidden="true" className="w-3.5 h-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
-                      </span>
-                    </div>
-                  </Link>
-                ))}
+                  );
+                })}
             </div>
           </div>
         ))}

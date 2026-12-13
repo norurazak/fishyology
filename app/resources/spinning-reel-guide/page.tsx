@@ -12,7 +12,7 @@ const description =
   "A side-by-side spec sheet for Shimano, Daiwa, Abu Garcia and Penn spinning reels — lineups, line capacity, tropical maintenance costs, and buying logic for jungle rivers, estuaries and offshore work across Malaysia.";
 
 const HERO_IMAGE =
-  "https://res.cloudinary.com/dub3h3elq/image/upload/v1788587308/Fishyology_Spinning_Reel_Master_Resources_yzsa2i.jpg";
+  "https://res.cloudinary.com/dub3h3elq/image/upload/v1797140406/Spinning_Reel_Schematics_whda3i.jpg";
 
 export const metadata: Metadata = {
   title: "Spinning Reel Master Guide",
