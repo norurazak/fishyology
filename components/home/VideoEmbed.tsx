@@ -17,14 +17,25 @@ export default function VideoEmbed({
   title,
   poster,
   className = "",
+  active = true,
 }: {
   videoId?: string;
   title: string;
   /** Backdrop photo for the placeholder, before a video id is set. */
   poster?: string;
   className?: string;
+  /** False when a carousel has scrolled this video out of view; stops playback. */
+  active?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
+
+  // Stop the player when the carousel scrolls this video out of view. Adjusting
+  // state during render, not in an effect, avoids a second render pass.
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (!active) setPlaying(false);
+  }
   const frame = `relative overflow-hidden rounded-3xl bg-abyss shadow-sm ${className}`;
 
   if (!videoId) {
@@ -81,32 +92,38 @@ export default function VideoEmbed({
     );
   }
 
+  // The channel's thumbnails are designed title cards with their own text, so
+  // the tile shows the thumbnail whole and keeps its own controls small, in
+  // the bottom-right corner, instead of laying a second title over it. The
+  // title still reaches screen readers through the button's label.
   return (
     <div className={`${frame} hover:shadow-xl transition-[box-shadow,transform] duration-500 motion-safe:hover:-translate-y-1`}>
       <img
-        src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
+        src={`https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`}
+        onError={(e) => {
+          // Not every video has a full-resolution thumbnail; fall back once.
+          const img = e.currentTarget;
+          const fallback = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+          if (img.src !== fallback) img.src = fallback;
+        }}
         alt=""
         loading="lazy"
         className="absolute inset-0 h-full w-full object-cover"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-abyss via-abyss/30 to-transparent" />
       <button
         type="button"
         onClick={() => setPlaying(true)}
         aria-label={`Play video: ${title}`}
-        className="group absolute inset-0 flex items-end text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFFFFF]"
+        className="group absolute inset-0 flex items-end justify-end p-4 md:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FFFFFF]"
       >
         <span
           aria-hidden="true"
-          className="absolute left-1/2 top-[40%] flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#FFFFFF] text-abyss shadow-lg motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-110"
+          className="inline-flex items-center gap-2.5 rounded-full bg-[#FFFFFF] py-2 pl-2 pr-4 text-abyss shadow-lg motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-105"
         >
-          <Play className="ml-0.5 h-7 w-7" fill="currentColor" />
-        </span>
-        <span className="relative z-10 block p-6">
-          <span className="block text-[#FFFFFF]/85 text-xs font-bold uppercase tracking-widest mb-2">
-            Watch · @FishyologyTV
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-tuna text-[#FFFFFF]">
+            <Play className="ml-0.5 h-4 w-4" fill="currentColor" />
           </span>
-          <span className="block font-serif text-xl md:text-2xl leading-snug text-[#FFFFFF]">{title}</span>
+          <span className="text-xs font-bold uppercase tracking-widest">Watch · @FishyologyTV</span>
         </span>
       </button>
     </div>

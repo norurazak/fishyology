@@ -2,20 +2,18 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import type { Post } from "@/lib/mdx";
 import { cloudinaryImage } from "@/lib/cloudinary";
-import VideoEmbed from "./VideoEmbed";
+import VideoCarousel, { type FeaturedVideo } from "./VideoCarousel";
 
 const FALLBACK_IMAGE =
   "https://images.unsplash.com/photo-1582236371719-216960d70b77?auto=format&fit=crop&q=80&w=1200";
 
-/* The featured video on the @FishyologyTV channel. Leave the id empty to show
-   the placeholder; paste a YouTube video id (the part after v= in the URL)
-   and the title to switch the tile to a click-to-play embed. */
-const FEATURED_VIDEO = {
-  id: "",
-  title: "Fishyology on YouTube",
-  poster:
-    "https://res.cloudinary.com/dub3h3elq/image/upload/v1792204134/Tioman_Island_Fishing_Expedition_10_nv6kvs.jpg",
-};
+/* Videos from the @FishyologyTV channel, shown in order in the showcase's
+   swipeable video tile. Add one by pasting its YouTube id (the part after
+   youtu.be/ or v= in the URL) and its title. */
+const FEATURED_VIDEOS: FeaturedVideo[] = [
+  { id: "bAsURlbHmak", title: "Chasing Pacific Sailfish | Tioman Island Fishing Expedition 2026" },
+  { id: "do6SLGq2d5A", title: "Kolam Pancing Dinosaur | Gasak Chao Phraya di Kuala Kangsar" },
+];
 
 /* Copy for the game tile, mirroring the game's own hero. */
 const GAME = {
@@ -169,12 +167,7 @@ export default function Showcase({ story }: { story?: Post }) {
           </li>
         )}
         <li className="md:col-span-2">
-          <VideoEmbed
-            videoId={FEATURED_VIDEO.id}
-            title={FEATURED_VIDEO.title}
-            poster={FEATURED_VIDEO.poster}
-            className="h-full min-h-[16rem]"
-          />
+          <VideoCarousel videos={FEATURED_VIDEOS} className="w-full aspect-video" />
         </li>
         <li>
           <PhotoTile {...GAME} sizes="(max-width: 768px) 100vw, 25vw" className="h-full min-h-[18rem]" />
