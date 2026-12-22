@@ -66,6 +66,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/resources/spinning-reel-guide`,
+      lastModified: new Date('2026-12-18'),
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     },
@@ -149,6 +150,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/resources/baitcasting-reel-guide`,
+      lastModified: new Date('2026-12-22'),
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     },
@@ -262,6 +264,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: `${baseUrl}/resources/overhead-reel-guide`,
+      lastModified: new Date('2026-12-22'),
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     },
