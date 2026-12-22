@@ -7,7 +7,7 @@ import {
   BRAND_COLORS,
   BRANDS,
   DRAG_AXES,
-  POINTS,
+  POINTS as MASTER_POINTS,
   QUAD_LABELS,
   BaitcastPoint,
   dragRange,
@@ -37,7 +37,22 @@ interface Tooltip {
   top: number;
 }
 
-export default function BaitcastGuideQuadrantPlot() {
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+export interface MapBrandProp {
+  id: string;
+  name: string;
+  color: string;
+}
+
+/**
+ * The positioning map. `points` and `brands` come from every brand factsheet (lib/baitcastMapData.ts, read on the
+ * server), one point per series; without them it falls back to the master guide's own lineup.
+ */
+export default function BaitcastGuideQuadrantPlot({
+  points: POINTS = MASTER_POINTS,
+  brands = BRANDS.map((b) => ({ id: b.id, name: b.name, color: BRAND_COLORS[b.id] ?? "#999" })),
+}: { points?: BaitcastPoint[]; brands?: MapBrandProp[] } = {}) {
   const [xAxis, setXAxis] = useState<AxisKey>("price");
   const [yAxis, setYAxis] = useState<AxisKey>("dragMax");
   const [showLabels, setShowLabels] = useState(false);
@@ -59,8 +74,7 @@ export default function BaitcastGuideQuadrantPlot() {
   const ax = AXES[xAxis];
   const ay = AXES[yAxis];
 
-  const eligible = useMemo(() => POINTS.filter((p) => !offBrands.has(p.brand)).length, [offBrands]);
-  const usesDragAxis = DRAG_AXES.has(xAxis) || DRAG_AXES.has(yAxis);
+  const eligible = useMemo(() => POINTS.filter((p) => !offBrands.has(p.brand)).length, [POINTS, offBrands]);
 
   const plotted = useMemo((): PlottedPoint[] => {
     const pts = POINTS.filter((p) => !offBrands.has(p.brand) && ax.get(p) > 0 && ay.get(p) > 0);
@@ -83,8 +97,9 @@ export default function BaitcastGuideQuadrantPlot() {
     const X = (v: number) => PAD_L + ((tx(v) - x0) / (x1 - x0)) * PW;
     const Y = (v: number) => PAD_T + (1 - (ty(v) - y0) / (y1 - y0)) * PH;
 
-    return pts.map((p) => ({ point: p, cx: X(ax.get(p)), cy: Y(ay.get(p)) }));
-  }, [offBrands, ax, ay]);
+    // Rounded so the server and the browser print identical coordinates (see ElectricGuideQuadrantPlot).
+    return pts.map((p) => ({ point: p, cx: round2(X(ax.get(p))), cy: round2(Y(ay.get(p))) }));
+  }, [POINTS, offBrands, ax, ay]);
 
   const scales = useMemo(() => {
     if (plotted.length === 0) return null;
@@ -109,7 +124,7 @@ export default function BaitcastGuideQuadrantPlot() {
     plotted.length === 0
       ? null
       : hidden > 0
-      ? `${plotted.length} of ${eligible} series plotted — ${hidden} hidden${usesDragAxis ? " (no confirmed drag figure yet)" : ""}`
+      ? `${plotted.length} of ${eligible} series plotted — ${hidden} hidden (no published figure on one of these axes)`
       : `${plotted.length} series plotted`;
 
   const quadKey = `${xAxis}|${yAxis}`;
@@ -170,8 +185,9 @@ export default function BaitcastGuideQuadrantPlot() {
         </h2>
       </div>
       <p className="text-abyss/60 text-base md:text-lg font-medium max-w-2xl mb-8">
-        Every series from all six brands plotted on two axes you choose. The crosshair sits at the median of
-        what&apos;s on screen, splitting the field into four quadrants. Tap or hover any point for the full spec.
+        Every series from all {brands.length}{" "}brands&apos; factsheets, one point per series however many gear ratios it
+        comes in, plotted on two axes you choose. The crosshair sits at the median of what&apos;s on screen, splitting
+        the field into four quadrants. Tap or hover any point for the full spec.
       </p>
 
       {/* Controls */}
@@ -220,7 +236,7 @@ export default function BaitcastGuideQuadrantPlot() {
           Name every point
         </label>
         <div className="flex flex-wrap gap-2 md:ml-auto">
-          {BRANDS.map((b) => {
+          {brands.map((b) => {
             const off = offBrands.has(b.id);
             return (
               <button
@@ -232,7 +248,7 @@ export default function BaitcastGuideQuadrantPlot() {
                     : "border-abyss/15 text-abyss/70 hover:border-[#0077C0]/40"
                 }`}
               >
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: BRAND_COLORS[b.id] ?? "#999" }} />
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: b.color }} />
                 {b.name}
               </button>
             );
@@ -293,8 +309,8 @@ export default function BaitcastGuideQuadrantPlot() {
                   const tx = (v: number) => (ax.log ? Math.log10(v) : v);
                   const ty = (v: number) => (ay.log ? Math.log10(v) : v);
                   if (!scales) return null;
-                  const mxp = PAD_L + ((tx(medianX) - scales.x0) / (scales.x1 - scales.x0)) * PW;
-                  const myp = PAD_T + (1 - (ty(medianY) - scales.y0) / (scales.y1 - scales.y0)) * PH;
+                  const mxp = round2(PAD_L + ((tx(medianX) - scales.x0) / (scales.x1 - scales.x0)) * PW);
+                  const myp = round2(PAD_T + (1 - (ty(medianY) - scales.y0) / (scales.y1 - scales.y0)) * PH);
                   return (
                     <>
                       <line x1={mxp} y1={PAD_T} x2={mxp} y2={PAD_T + PH} stroke="rgba(0,119,192,0.4)" strokeDasharray="5 5" />
@@ -400,12 +416,16 @@ export default function BaitcastGuideQuadrantPlot() {
                 <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
                   {activePoint.wTxt}
                 </span>
-                <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
-                  {activePoint.bTxt} BB
-                </span>
-                <span className="font-mono text-[11px] border border-[#0077C0]/30 rounded-md px-2 py-1 text-[#0077C0]">
-                  Drag {dragRange(activePoint.dg)}
-                </span>
+                {activePoint.bearings > 0 && (
+                  <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
+                    {activePoint.bTxt} BB
+                  </span>
+                )}
+                {activePoint.dragMax > 0 && (
+                  <span className="font-mono text-[11px] border border-[#0077C0]/30 rounded-md px-2 py-1 text-[#0077C0]">
+                    Drag {dragRange(activePoint.dg)}
+                  </span>
+                )}
                 {activePoint.br && (
                   <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
                     {activePoint.br}
@@ -418,18 +438,20 @@ export default function BaitcastGuideQuadrantPlot() {
                 )}
               </div>
               <div className="space-y-3 text-sm">
-                <div>
-                  <span className="block font-mono text-[10px] uppercase tracking-widest text-[#408A71] mb-0.5">Advantage</span>
-                  <p className="text-abyss/70 leading-relaxed">{activePoint.adv}</p>
-                </div>
-                <div>
-                  <span className="block font-mono text-[10px] uppercase tracking-widest text-[#C1633C] mb-0.5">Weakness</span>
-                  <p className="text-abyss/70 leading-relaxed">{activePoint.weak}</p>
-                </div>
-                <div>
-                  <span className="block font-mono text-[10px] uppercase tracking-widest text-abyss/40 mb-0.5">Best for</span>
-                  <p className="text-abyss/70 leading-relaxed">{activePoint.app}</p>
-                </div>
+                {(
+                  [
+                    ["Advantage", activePoint.adv, "text-[#1E7A55]"],
+                    ["Weakness", activePoint.weak, "text-[#A8522F]"],
+                    ["Best for", activePoint.app, "text-abyss/40"],
+                  ] as const
+                )
+                  .filter(([, text]) => text)
+                  .map(([label, text, cls]) => (
+                    <div key={label}>
+                      <span className={`block font-mono text-[10px] uppercase tracking-widest mb-0.5 ${cls}`}>{label}</span>
+                      <p className="text-abyss/70 leading-relaxed">{text}</p>
+                    </div>
+                  ))}
               </div>
               <div className="flex flex-wrap gap-1.5 mt-4">
                 {activePoint.sizes.map((s) => (
@@ -438,6 +460,14 @@ export default function BaitcastGuideQuadrantPlot() {
                   </span>
                 ))}
               </div>
+              {activePoint.href && (
+                <a
+                  href={activePoint.href}
+                  className="inline-block mt-4 text-xs font-bold uppercase tracking-widest text-[#0077C0] hover:underline underline-offset-4"
+                >
+                  Every model in the {activePoint.brandName} guide →
+                </a>
+              )}
             </div>
           ) : (
             <div className="text-sm text-abyss/50 leading-relaxed">
@@ -451,8 +481,10 @@ export default function BaitcastGuideQuadrantPlot() {
       </div>
 
       <p className="text-xs text-abyss/40 leading-relaxed mt-4 max-w-3xl">
-        Price is the midpoint of each series&apos; quoted range. Weight uses the lightest and heaviest size in the
-        series. Size class runs 1 (BFS / micro) to 6 (extra heavy) and is normalised across brands.
+        Price is the lowest quoted price in each series, in US dollars; Japan-only series use their yen list price,
+        converted. Weight uses the lightest and heaviest model in the series. Size class runs 1 (BFS / micro) to 6
+        (extra heavy) and is normalised across brands. A series without a published figure for an axis drops off that
+        pairing; the counter above says how many.
       </p>
 
       <details className="mt-4 bg-white border border-abyss/10 rounded-[1.5rem] shadow-sm overflow-hidden group">
@@ -490,7 +522,7 @@ export default function BaitcastGuideQuadrantPlot() {
                       {p.fr ? <span className="text-abyss/70">{p.fr}</span> : <span className="text-abyss/35">not stated</span>}
                     </td>
                     <td className="px-3 py-2 text-sm font-mono font-bold text-[#0077C0] whitespace-nowrap border-t border-abyss/5">
-                      {dragRange(p.dg)}
+                      {p.dragMax > 0 ? dragRange(p.dg) : "—"}
                     </td>
                     <td className="px-3 py-2 text-sm text-abyss/70 whitespace-nowrap border-t border-abyss/5">
                       {AXES.scMax.fmt(p.scMax)}

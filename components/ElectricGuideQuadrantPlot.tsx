@@ -1,12 +1,12 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import MasterSectionHead from "@/components/MasterSectionHead";
 import {
   AXES,
   AxisKey,
   BRAND_COLORS,
   BRANDS,
-  DRAG_AXES,
   POINTS,
   QUAD_LABELS,
   ElectricPoint,
@@ -37,6 +37,8 @@ interface Tooltip {
   top: number;
 }
 
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
 export default function ElectricGuideQuadrantPlot() {
   const [xAxis, setXAxis] = useState<AxisKey>("price");
   const [yAxis, setYAxis] = useState<AxisKey>("dragMax");
@@ -60,7 +62,6 @@ export default function ElectricGuideQuadrantPlot() {
   const ay = AXES[yAxis];
 
   const eligible = useMemo(() => POINTS.filter((p) => !offBrands.has(p.brand)).length, [offBrands]);
-  const usesDragAxis = DRAG_AXES.has(xAxis) || DRAG_AXES.has(yAxis);
 
   const plotted = useMemo((): PlottedPoint[] => {
     const pts = POINTS.filter((p) => !offBrands.has(p.brand) && ax.get(p) > 0 && ay.get(p) > 0);
@@ -83,7 +84,9 @@ export default function ElectricGuideQuadrantPlot() {
     const X = (v: number) => PAD_L + ((tx(v) - x0) / (x1 - x0)) * PW;
     const Y = (v: number) => PAD_T + (1 - (ty(v) - y0) / (y1 - y0)) * PH;
 
-    return pts.map((p) => ({ point: p, cx: X(ax.get(p)), cy: Y(ay.get(p)) }));
+    // Rounded so the server and the browser print identical coordinates: their Math.log10 can differ in the last
+    // digits, which React reports as a hydration mismatch.
+    return pts.map((p) => ({ point: p, cx: round2(X(ax.get(p))), cy: round2(Y(ay.get(p))) }));
   }, [offBrands, ax, ay]);
 
   const scales = useMemo(() => {
@@ -109,7 +112,7 @@ export default function ElectricGuideQuadrantPlot() {
     plotted.length === 0
       ? null
       : hidden > 0
-      ? `${plotted.length} of ${eligible} series plotted — ${hidden} hidden${usesDragAxis ? " (no confirmed drag figure yet)" : ""}`
+      ? `${plotted.length} of ${eligible} series plotted — ${hidden} hidden (no published figure on one of these axes)`
       : `${plotted.length} series plotted`;
 
   const quadKey = `${xAxis}|${yAxis}`;
@@ -164,29 +167,23 @@ export default function ElectricGuideQuadrantPlot() {
   };
 
   return (
-    <section className="py-16 md:py-24 px-6 md:px-16 max-w-7xl mx-auto border-b border-abyss/10">
-      <div className="flex items-baseline gap-3 mb-2">
-        <span className="font-mono text-[#0077C0] text-sm font-bold">02</span>
-        <h2 className="text-3xl md:text-5xl font-black uppercase tracking-tight text-abyss">
-          The positioning map
-        </h2>
-      </div>
-      <p className="text-abyss/60 text-base md:text-lg font-medium max-w-2xl mb-8">
-        Every series from all five brands plotted on two axes you choose. The crosshair sits at the median of
+    <section className="max-w-7xl mx-auto px-6 md:px-16 mt-24" id="map">
+      <MasterSectionHead index="03" title="The positioning map">
+        Every series from all nine brands plotted on two axes you choose. The crosshair sits at the median of
         what&apos;s on screen, splitting the field into four quadrants. Tap or hover any point for the full spec.
-      </p>
+      </MasterSectionHead>
 
       {/* Controls */}
-      <div className="flex flex-wrap gap-4 items-center bg-white border border-abyss/10 rounded-[1.5rem] p-4 mb-4 shadow-sm">
+      <div className="flex flex-wrap gap-4 items-center bg-white border border-abyss/10 rounded-2xl p-4 mb-4 shadow-sm">
         <div className="flex items-center gap-2">
-          <label htmlFor="xAxis" className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#0077C0]">
+          <label htmlFor="xAxis" className="font-mono text-[10px] font-bold uppercase tracking-widest text-tuna-on-light">
             X
           </label>
           <select
             id="xAxis"
             value={xAxis}
             onChange={(e) => setXAxis(e.target.value as AxisKey)}
-            className="bg-[#FFFFFF] border border-abyss/10 rounded-full px-3 py-2 text-xs font-medium text-abyss max-w-[220px] focus:outline-none focus:border-[#0077C0]"
+            className="bg-[#FFFFFF] border border-abyss/10 rounded-full px-3 py-2 text-xs font-medium text-abyss max-w-[220px] focus:outline-none focus:border-tuna-on-light"
           >
             {AXIS_OPTIONS.map(([key, cfg]) => (
               <option key={key} value={key}>
@@ -196,14 +193,14 @@ export default function ElectricGuideQuadrantPlot() {
           </select>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="yAxis" className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#0077C0]">
+          <label htmlFor="yAxis" className="font-mono text-[10px] font-bold uppercase tracking-widest text-tuna-on-light">
             Y
           </label>
           <select
             id="yAxis"
             value={yAxis}
             onChange={(e) => setYAxis(e.target.value as AxisKey)}
-            className="bg-[#FFFFFF] border border-abyss/10 rounded-full px-3 py-2 text-xs font-medium text-abyss max-w-[220px] focus:outline-none focus:border-[#0077C0]"
+            className="bg-[#FFFFFF] border border-abyss/10 rounded-full px-3 py-2 text-xs font-medium text-abyss max-w-[220px] focus:outline-none focus:border-tuna-on-light"
           >
             {AXIS_OPTIONS.map(([key, cfg]) => (
               <option key={key} value={key}>
@@ -217,7 +214,7 @@ export default function ElectricGuideQuadrantPlot() {
             type="checkbox"
             checked={showLabels}
             onChange={(e) => setShowLabels(e.target.checked)}
-            className="accent-[#0077C0] w-4 h-4"
+            className="accent-tuna-on-light w-4 h-4"
           />
           Name every point
         </label>
@@ -231,7 +228,7 @@ export default function ElectricGuideQuadrantPlot() {
                 className={`flex items-center gap-2 text-xs font-mono px-3 py-1.5 rounded-full border transition-colors ${
                   off
                     ? "border-abyss/10 text-abyss/30 line-through"
-                    : "border-abyss/15 text-abyss/70 hover:border-[#0077C0]"
+                    : "border-abyss/15 text-abyss/70 hover:border-tuna-on-light"
                 }`}
               >
                 <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: BRAND_COLORS[b.id] ?? "#999" }} />
@@ -246,7 +243,7 @@ export default function ElectricGuideQuadrantPlot() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-4 items-start">
         {/* Canvas */}
-        <div ref={canvasRef} className="relative bg-white border border-abyss/10 rounded-[1.5rem] p-2 shadow-sm">
+        <div ref={canvasRef} className="relative bg-white border border-abyss/10 rounded-2xl p-2 shadow-sm">
           {tooltip && (
             <div
               className="absolute z-10 pointer-events-none bg-abyss text-white rounded-lg px-3 py-2 text-xs shadow-xl -translate-x-1/2 -translate-y-full"
@@ -295,27 +292,27 @@ export default function ElectricGuideQuadrantPlot() {
                   const tx = (v: number) => (ax.log ? Math.log10(v) : v);
                   const ty = (v: number) => (ay.log ? Math.log10(v) : v);
                   if (!scales) return null;
-                  const mxp = PAD_L + ((tx(medianX) - scales.x0) / (scales.x1 - scales.x0)) * PW;
-                  const myp = PAD_T + (1 - (ty(medianY) - scales.y0) / (scales.y1 - scales.y0)) * PH;
+                  const mxp = round2(PAD_L + ((tx(medianX) - scales.x0) / (scales.x1 - scales.x0)) * PW);
+                  const myp = round2(PAD_T + (1 - (ty(medianY) - scales.y0) / (scales.y1 - scales.y0)) * PH);
                   return (
                     <>
-                      <line x1={mxp} y1={PAD_T} x2={mxp} y2={PAD_T + PH} stroke="rgba(0,119,192,0.4)" strokeDasharray="5 5" />
-                      <line x1={PAD_L} y1={myp} x2={PAD_L + PW} y2={myp} stroke="rgba(0,119,192,0.4)" strokeDasharray="5 5" />
+                      <line x1={mxp} y1={PAD_T} x2={mxp} y2={PAD_T + PH} stroke="#B81E33" strokeOpacity={0.45} strokeWidth={1.5} strokeDasharray="6 5" />
+                      <line x1={PAD_L} y1={myp} x2={PAD_L + PW} y2={myp} stroke="#B81E33" strokeOpacity={0.45} strokeWidth={1.5} strokeDasharray="6 5" />
                     </>
                   );
                 })()}
 
               {/* Quadrant labels */}
-              <text x={PAD_L + 10} y={PAD_T + 20} fill="rgba(0,119,192,0.55)" fontSize={13} textAnchor="start" className="font-black uppercase tracking-wide">
+              <text x={PAD_L + 10} y={PAD_T + 20} fill="#B81E33" fillOpacity={0.7} stroke="#FFFFFF" strokeWidth={4} strokeOpacity={0.85} paintOrder="stroke" fontSize={13} fontWeight={900} letterSpacing="0.06em" textAnchor="start" className="font-black uppercase tracking-wide">
                 {quadLabels[0]}
               </text>
-              <text x={PAD_L + PW - 10} y={PAD_T + 20} fill="rgba(0,119,192,0.55)" fontSize={13} textAnchor="end" className="font-black uppercase tracking-wide">
+              <text x={PAD_L + PW - 10} y={PAD_T + 20} fill="#B81E33" fillOpacity={0.7} stroke="#FFFFFF" strokeWidth={4} strokeOpacity={0.85} paintOrder="stroke" fontSize={13} fontWeight={900} letterSpacing="0.06em" textAnchor="end" className="font-black uppercase tracking-wide">
                 {quadLabels[1]}
               </text>
-              <text x={PAD_L + 10} y={PAD_T + PH - 10} fill="rgba(0,119,192,0.55)" fontSize={13} textAnchor="start" className="font-black uppercase tracking-wide">
+              <text x={PAD_L + 10} y={PAD_T + PH - 10} fill="#B81E33" fillOpacity={0.7} stroke="#FFFFFF" strokeWidth={4} strokeOpacity={0.85} paintOrder="stroke" fontSize={13} fontWeight={900} letterSpacing="0.06em" textAnchor="start" className="font-black uppercase tracking-wide">
                 {quadLabels[2]}
               </text>
-              <text x={PAD_L + PW - 10} y={PAD_T + PH - 10} fill="rgba(0,119,192,0.55)" fontSize={13} textAnchor="end" className="font-black uppercase tracking-wide">
+              <text x={PAD_L + PW - 10} y={PAD_T + PH - 10} fill="#B81E33" fillOpacity={0.7} stroke="#FFFFFF" strokeWidth={4} strokeOpacity={0.85} paintOrder="stroke" fontSize={13} fontWeight={900} letterSpacing="0.06em" textAnchor="end" className="font-black uppercase tracking-wide">
                 {quadLabels[3]}
               </text>
 
@@ -362,7 +359,7 @@ export default function ElectricGuideQuadrantPlot() {
               <text
                 x={PAD_L + PW / 2}
                 y={H - 14}
-                fill="#0077C0"
+                fill="#B81E33"
                 fontSize={11}
                 textAnchor="middle"
                 className="font-mono uppercase tracking-wide"
@@ -372,7 +369,7 @@ export default function ElectricGuideQuadrantPlot() {
               <text
                 x={16}
                 y={PAD_T + PH / 2}
-                fill="#0077C0"
+                fill="#B81E33"
                 fontSize={11}
                 textAnchor="middle"
                 transform={`rotate(-90 16 ${PAD_T + PH / 2})`}
@@ -385,7 +382,7 @@ export default function ElectricGuideQuadrantPlot() {
         </div>
 
         {/* Detail panel */}
-        <aside className="bg-white border border-abyss/10 rounded-[1.5rem] p-5 shadow-sm min-h-[240px] lg:sticky lg:top-24">
+        <aside className="bg-white border border-abyss/10 rounded-2xl p-5 shadow-sm min-h-[240px] lg:sticky lg:top-24">
           {activePoint ? (
             <div>
               <div className="font-mono text-[10px] uppercase tracking-widest mb-1" style={{ color: activePoint.color }}>
@@ -399,27 +396,35 @@ export default function ElectricGuideQuadrantPlot() {
                 <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
                   {activePoint.priceTxt}
                 </span>
-                <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
-                  {activePoint.wTxt}
-                </span>
-                <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
-                  {activePoint.bTxt} BB
-                </span>
+                {activePoint.wMin > 0 && (
+                  <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
+                    {activePoint.wTxt}
+                  </span>
+                )}
+                {activePoint.bearings > 0 && (
+                  <span className="font-mono text-[11px] border border-abyss/10 rounded-md px-2 py-1 text-abyss/70">
+                    {activePoint.bTxt} BB
+                  </span>
+                )}
                 {activePoint.drag && (
-                  <span className="font-mono text-[11px] border border-[#0077C0]/30 rounded-md px-2 py-1 text-[#0077C0]">
+                  <span className="font-mono text-[11px] border border-tuna-on-light/30 rounded-md px-2 py-1 text-tuna-on-light">
                     Drag {dragRange(activePoint.drag)}
                   </span>
                 )}
               </div>
-              {activePoint.brand === "miya" && (
-                <p className="text-[11px] text-[#C1633C] leading-relaxed mb-4 font-semibold">
-                  Rated as drag tolerance, not max drag — not directly comparable to the consumer brands.
+              {/^(miya|hooker|kristal|lindgren)$/.test(activePoint.brand) && (
+                <p className="text-[11px] text-abyss/60 leading-relaxed mb-4 font-semibold">
+                  {activePoint.brand === "miya"
+                    ? "Miya also rates hoisting force (up to 120kg) – the motor's pull, not the drag."
+                    : activePoint.brand === "hooker"
+                      ? "A conversion of a Shimano Tiagra or Penn International big-game reel, not a reel built from scratch."
+                      : "A commercial deck winch – weights and pulls are on a different scale from the hand-held reels."}
                 </p>
               )}
               <div className="space-y-3 text-sm">
                 {activePoint.motor && (
                   <div>
-                    <span className="block font-mono text-[10px] uppercase tracking-widest text-[#0077C0] mb-0.5">Motor</span>
+                    <span className="block font-mono text-[10px] uppercase tracking-widest text-tuna-on-light mb-0.5">Motor</span>
                     <p className="text-abyss/70 leading-relaxed">{activePoint.motor}</p>
                   </div>
                 )}
@@ -467,14 +472,15 @@ export default function ElectricGuideQuadrantPlot() {
       </div>
 
       <p className="text-xs text-abyss/40 leading-relaxed mt-4 max-w-3xl">
-        Price is the midpoint of each series&apos; quoted range. Weight uses the lightest and heaviest size in the
+        Price is the midpoint of each series&apos; quoted range in US dollars; series with no published price stay off
+        the price axis. Weight uses the lightest and heaviest size in the
         series. Max size class isn&apos;t tracked for electric reels in this guide – unlike spinning reels, these
-        five brands don&apos;t share a common numeric sizing ladder, so that axis is included in the dropdown for
+        nine brands don&apos;t share a common numeric sizing ladder, so that axis is included in the dropdown for
         completeness but won&apos;t plot any points.
       </p>
 
-      <details className="mt-4 bg-white border border-abyss/10 rounded-[1.5rem] shadow-sm overflow-hidden group">
-        <summary className="cursor-pointer px-5 py-4 text-sm font-bold text-[#0077C0] list-none flex items-center gap-2 select-none">
+      <details className="mt-4 bg-white border border-abyss/10 rounded-2xl shadow-sm overflow-hidden group">
+        <summary className="cursor-pointer px-5 py-4 text-sm font-bold text-tuna-on-light list-none flex items-center gap-2 select-none">
           <span className="font-mono text-abyss/40 group-open:hidden">+</span>
           <span className="font-mono text-abyss/40 hidden group-open:inline">−</span>
           Motor, power &amp; drag cross-reference
@@ -482,8 +488,8 @@ export default function ElectricGuideQuadrantPlot() {
         <div className="px-5 pb-5">
           <p className="text-xs text-abyss/50 leading-relaxed mb-3">
             Motor and power figures are as published per series, not per size. Max drag is the largest confirmed
-            figure across that series&apos; sizes — Miya Epoch publishes a drag tolerance rather than a max drag, so
-            treat its numbers as a different measurement, not a weaker one.
+            figure across that series&apos; sizes. Miya Epoch and Lindgren-Pitman also publish hoisting force or pull, which
+            is the motor&apos;s lifting power and a different measurement from drag.
           </p>
           <div className="overflow-x-auto rounded-xl border border-abyss/10">
             <table className="w-full border-collapse min-w-[720px]">
@@ -506,9 +512,9 @@ export default function ElectricGuideQuadrantPlot() {
                     </td>
                     <td className="px-3 py-2 text-xs text-abyss/70 border-t border-abyss/5">{p.power}</td>
                     <td className="px-3 py-2 text-xs border-t border-abyss/5">
-                      {p.ej ? <span className="text-[#0077C0] font-semibold">Yes</span> : <span className="text-abyss/25">—</span>}
+                      {p.ej ? <span className="text-tuna-on-light font-semibold">Yes</span> : <span className="text-abyss/25">—</span>}
                     </td>
-                    <td className="px-3 py-2 text-sm font-mono font-bold text-[#0077C0] whitespace-nowrap border-t border-abyss/5">
+                    <td className="px-3 py-2 text-sm font-mono font-bold text-tuna-on-light whitespace-nowrap border-t border-abyss/5">
                       {dragRange(p.drag)}
                     </td>
                   </tr>
@@ -518,7 +524,7 @@ export default function ElectricGuideQuadrantPlot() {
           </div>
           <p className="text-xs text-abyss/40 mt-3 leading-relaxed">
             {motorStated.length} of {xrefRows.length} series state a motor type. Of those, {brushlessCount} run a
-            brushless motor — both Shimano BeastMaster lines, and nobody else — while {brushedCount} run a brushed
+            brushless motor, while {brushedCount} run a brushed
             or direct-drive motor. {ejCount} series across the lineup carry programmable Electric Jigging. Only{" "}
             {v24Count} series offer a 24V power option, and just {cordlessCount} — the Penn Fathom Electric — runs
             fully cordless off an integrated battery.

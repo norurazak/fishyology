@@ -66,11 +66,14 @@ export interface Brand {
   checklist: ChecklistItem[];
   env: string;
   logistics: string;
+  /** The brand's own baitcasting guide page, where there is one. */
+  guideHref?: string;
 }
 
 export const BRANDS: Brand[] = [
   {
     id: "shimano",
+    guideHref: "/resources/baitcasting-reel-guide/shimano",
     name: "Shimano",
     code: "SHI",
     tagline:
@@ -128,6 +131,7 @@ export const BRANDS: Brand[] = [
   },
   {
     id: "daiwa",
+    guideHref: "/resources/baitcasting-reel-guide/daiwa",
     name: "Daiwa",
     code: "DAI",
     tagline:
@@ -186,6 +190,7 @@ export const BRANDS: Brand[] = [
   },
   {
     id: "abugarcia",
+    guideHref: "/resources/baitcasting-reel-guide/abu-garcia",
     name: "Abu Garcia",
     code: "ABU",
     tagline:
@@ -244,6 +249,7 @@ export const BRANDS: Brand[] = [
   },
   {
     id: "okuma",
+    guideHref: "/resources/baitcasting-reel-guide/okuma",
     name: "Okuma",
     code: "OKU",
     tagline:
@@ -297,6 +303,7 @@ export const BRANDS: Brand[] = [
   },
   {
     id: "quantum",
+    guideHref: "/resources/baitcasting-reel-guide/quantum",
     name: "Quantum",
     code: "QTM",
     tagline:
@@ -346,6 +353,7 @@ export const BRANDS: Brand[] = [
   },
   {
     id: "pflueger",
+    guideHref: "/resources/baitcasting-reel-guide/pflueger",
     name: "Pflueger",
     code: "PFL",
     tagline:
@@ -503,24 +511,30 @@ export interface BaitcastPoint {
   wMax: number;
   bearings: number;
   scMax: number;
+  /** The brand's own baitcasting guide, for points built from its factsheet. */
+  href?: string;
 }
 
-// Distinct, accessible dot colors for the quadrant plot (6 brands, chosen to
-// stay legible against white and clearly separable from one another):
-// shimano — blue, the site accent and consistent with the spinning/overhead/
-// electric guides' Shimano pick; daiwa — green, ditto; abugarcia — rust,
-// ditto; okuma — mid-teal-blue, reused from the overhead guide's Okuma pick,
-// kept clearly apart from Shimano's blue; quantum — violet; pflueger — warm
-// tan/gold, reused from the overhead guide's Accurate pick since both read
-// as a muted brass tone that doesn't clash with the rest of the palette.
+// Dot colours for the positioning map, eight brands in the map's order (shimano, daiwa, abugarcia, okuma,
+// pflueger, quantum, 13fishing, lews). Checked with the dataviz palette validator: lightness, chroma, contrast and
+// normal-vision separation pass; the closest colour-blind pair (Daiwa green, Abu rust; deutan ΔE 6.0) is legal
+// because every point is also named in the legend, tooltip and table.
 export const BRAND_COLORS: Record<string, string> = {
   shimano: "#0077C0",
-  daiwa: "#408A71",
+  daiwa: "#1E9E6A",
   abugarcia: "#C1633C",
   okuma: "#1F9AAE",
+  pflueger: "#A8801A",
   quantum: "#8B5FBF",
-  pflueger: "#B8935A",
+  "13fishing": "#E8590C",
+  lews: "#3B4FC4",
 };
+
+/**
+ * Brands past the eight above share one neutral dot: more hues than that can't be told apart, so these are named in
+ * the legend, tooltip and table instead of by colour.
+ */
+export const OTHER_BRAND_COLOR = "#7A8494";
 
 export const CLASS_NAMES: string[] = ["", "BFS / micro", "Compact", "Standard", "Medium-heavy", "Heavy", "Extra heavy"];
 
@@ -581,7 +595,7 @@ export const POINTS: BaitcastPoint[] = (() => {
 })();
 
 export const AXES: Record<AxisKey, AxisConfig> = {
-  price: { label: "Price (USD, midpoint)", get: (p) => p.price, log: true, fmt: (v) => "$" + Math.round(v), low: "Budget", high: "Premium" },
+  price: { label: "Price (USD, from)", get: (p) => p.price, log: true, fmt: (v) => "$" + Math.round(v), low: "Budget", high: "Premium" },
   wMin: { label: "Weight – lightest size (g)", get: (p) => p.wMin, log: false, fmt: (v) => Math.round(v) + "g", low: "Featherweight", high: "Heavy" },
   wMax: { label: "Weight – heaviest size (g)", get: (p) => p.wMax, log: true, fmt: (v) => Math.round(v) + "g", low: "Compact range", high: "Big-fish range" },
   dragMax: { label: "Max drag (kg, largest size)", get: (p) => p.dragMax, log: false, fmt: (v) => v.toFixed(1) + " kg", low: "Light drag", high: "Heavy drag" },

@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, Search } from "lucide-react";
 import { Brand, TAG_LABELS, TierTag, classify, dragRange, priceLow, weightLow } from "@/lib/baitcastGuideData";
 import ReelGuideChecklist from "@/components/ReelGuideChecklist";
 
@@ -37,6 +38,15 @@ export default function BaitcastGuideBrandPanel({ brand, active }: { brand: Bran
       <div className="mb-2">
         <h2 className="text-3xl md:text-5xl font-black uppercase tracking-tight text-abyss">{brand.name}</h2>
         <p className="text-abyss/60 text-base md:text-lg font-medium max-w-2xl mt-2">{brand.tagline}</p>
+        {brand.guideHref && (
+          <Link
+            href={brand.guideHref}
+            className="group inline-flex items-center gap-1.5 mt-4 text-xs font-bold uppercase tracking-widest text-[#0077C0] hover:underline underline-offset-4"
+          >
+            Full {brand.name} baitcasting reel guide, model by model
+            <ArrowRight aria-hidden="true" className="w-3.5 h-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" />
+          </Link>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-8 mb-2">

@@ -4,7 +4,14 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { ChecklistItem } from "@/lib/reelGuideData";
 
-export default function ReelGuideChecklist({ items }: { items: ChecklistItem[] }) {
+export default function ReelGuideChecklist({
+  items,
+  accent = "text-[#0077C0]",
+}: {
+  items: ChecklistItem[];
+  /** Text colour class for the numbers and the open chevron. */
+  accent?: string;
+}) {
   const [open, setOpen] = useState<Set<number>>(new Set([0]));
 
   const toggle = (idx: number) => {
@@ -28,11 +35,11 @@ export default function ReelGuideChecklist({ items }: { items: ChecklistItem[] }
               className="w-full text-left bg-transparent px-5 py-4 flex items-center justify-between gap-3 font-bold text-sm text-abyss"
             >
               <span className="flex items-center">
-                <span className="font-mono text-[#0077C0] text-xs mr-3">{String(idx + 1).padStart(2, "0")}</span>
+                <span className={`font-mono text-xs mr-3 ${accent}`}>{String(idx + 1).padStart(2, "0")}</span>
                 {item.h}
               </span>
               <ChevronDown
-                className={`w-4 h-4 shrink-0 text-abyss/40 transition-transform duration-200 ${isOpen ? "rotate-180 text-[#0077C0]" : ""}`}
+                className={`w-4 h-4 shrink-0 text-abyss/40 transition-transform duration-200 ${isOpen ? `rotate-180 ${accent}` : ""}`}
               />
             </button>
             <div

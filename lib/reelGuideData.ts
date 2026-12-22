@@ -57,6 +57,8 @@ export interface Brand {
   checklist: ChecklistItem[];
   env: string;
   jdm: string;
+  /** Link to the brand's own model-by-model guide, once it exists. */
+  guideHref?: string;
 }
 
 export const BRANDS: Brand[] = [
@@ -64,6 +66,7 @@ export const BRANDS: Brand[] = [
     id: "shimano",
     name: "Shimano",
     code: "SHI",
+    guideHref: "/resources/spinning-reel-guide/shimano",
     tagline:
       "Three design philosophies – CoreSolid for torque, MagnumLite (MGL) for low-inertia finesse, and dedicated Heavy SW for pelagics.",
     philosophy: [
@@ -132,6 +135,7 @@ export const BRANDS: Brand[] = [
     id: "daiwa",
     name: "Daiwa",
     code: "DAI",
+    guideHref: "/resources/spinning-reel-guide/daiwa",
     tagline: "LT sizing, MQ monocoque bodies, Airdrive low-inertia fronts, and MagSealed ferrofluid waterproofing.",
     philosophy: [
       { t: "LT Concept (Light & Tough)", d: "Introduced 2018 – unified sizing made reels smaller and lighter while keeping gear strength. An LT3000 ≈ a Shimano C3000." },
@@ -192,6 +196,7 @@ export const BRANDS: Brand[] = [
     id: "abugarcia",
     name: "Abu Garcia",
     code: "ABU",
+    guideHref: "/resources/spinning-reel-guide/abu-garcia",
     tagline: "Operates split Global (US, 2-digit sizing) and JDM (4-digit, shallow-spool) lineups under Pure Fishing, famous for extreme Rocket gear ratios.",
     philosophy: [
       { t: "Global vs. JDM Sizing", d: "Global (US) models use two-digit numbers (10–40) for North American bass/game fishing. JDM models use four-digit numbers (1000–2500) with specialised shallow (S/MS) spools for finesse braid." },
@@ -246,6 +251,7 @@ export const BRANDS: Brand[] = [
   {
     id: "penn",
     name: "Penn",
+    guideHref: "/resources/spinning-reel-guide/penn",
     code: "PEN",
     tagline: "Skips the ultra-light finesse race entirely – full metal bodies, CNC gearing and IPX-rated sealing built to be absolute tanks.",
     philosophy: [
