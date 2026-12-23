@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
+/* The game's wide layout: a computer with a mouse and a landscape window. Phones and
+   tablets keep the tall layout. The game page repeats this query in its own styles. */
+@custom-variant desk (@media (min-width: 1024px) and (min-aspect-ratio: 11/10) and (pointer: fine));
+
 html {
   scroll-behavior: smooth;
 }

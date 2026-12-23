@@ -48,7 +48,7 @@ export const speciesSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-
 
 // The tier colour comes from CSS variables (TIER_COLORS); only the base changes. Rarities
 // 1-3 sit on a white card, Trophy and Legendary on a dark one with a shine and a halo.
-const LIGHT = {
+export const LIGHT = {
   root: "bg-white text-abyss shadow-[0_14px_30px_rgba(0,0,0,0.25)]",
   tile: "bg-[#f4f4f4]",
   muted: "text-[#5c5c5c]",
@@ -57,7 +57,7 @@ const LIGHT = {
   badgeRing: "ring-[3px] ring-white",
   watermark: "opacity-[0.06]",
 };
-const DARK = {
+export const DARK = {
   root: "bg-abyss text-white relative card-shine card-gloss shadow-[0_0_0_2px_#121212,0_0_28px_var(--tier-glow)]",
   tile: "bg-white/10",
   muted: "text-white/75",
@@ -66,6 +66,12 @@ const DARK = {
   badgeRing: "ring-[3px] ring-abyss",
   watermark: "opacity-[0.09] invert",
 };
+
+/** The spotlit plate behind the picture, tinted with the rarity colour. */
+export const PLATE =
+  "radial-gradient(ellipse 72% 78% at 50% 46%, #ffffff 0%, rgba(255,255,255,0.88) 42%, rgba(255,255,255,0) 100%)," +
+  "repeating-linear-gradient(0deg, rgba(0,0,0,0.045) 0 1px, transparent 1px 9px)," +
+  "color-mix(in srgb, var(--tier) 30%, #ffffff)";
 
 function Silhouette() {
   return (
@@ -132,12 +138,7 @@ const CatchCard = forwardRef<HTMLElement, CatchCardProps>(function CatchCard(
       {/* The picture: 30% of the card's height, on a spotlit plate tinted with the rarity colour. */}
       <figure
         className="relative m-0 shrink-0 grow-0 basis-[30%] border-b-[3px] border-[var(--tier)] px-[3cqw] pb-[8cqw] pt-[3cqw]"
-        style={{
-          background:
-            "radial-gradient(ellipse 72% 78% at 50% 46%, #ffffff 0%, rgba(255,255,255,0.88) 42%, rgba(255,255,255,0) 100%)," +
-            "repeating-linear-gradient(0deg, rgba(0,0,0,0.045) 0 1px, transparent 1px 9px)," +
-            "color-mix(in srgb, var(--tier) 30%, #ffffff)",
-        }}
+        style={{ background: PLATE }}
       >
         {ribbonText && (
           <span className="absolute left-0 top-[3cqw] z-[2] bg-abyss py-[1cqw] pl-[3cqw] pr-[3.2cqw] text-[3.15cqw] font-bold uppercase tracking-[0.12em] text-white">

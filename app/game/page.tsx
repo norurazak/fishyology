@@ -6,10 +6,19 @@ import { createClient } from '@supabase/supabase-js';
 import OnboardingModal, { type ProfileFields } from '@/components/OnboardingModal';
 import { GameLanguageProvider, LanguageToggle, useGameLanguage } from '@/components/game/GameLanguage';
 import CatchCardDialog from '@/components/game/CatchCardDialog';
-import FishLog from '@/components/game/FishLog';
+import GameHub, { GameNav, type HubAccount, type HubTab } from '@/components/game/GameHub';
+import { ArrowRight, BookOpen, CircleHelp, MapPin, Maximize, Minimize, Star, X } from 'lucide-react';
+import CoverMusic from '@/components/game/CoverMusic';
+import { loadClick, playClick, startPlaySound, unlockSound } from '@/lib/game-sound';
 import { ribbonFor } from '@/components/game/CatchCard';
+import { rate, TIERS, TIER_COLORS } from '@/lib/catch-rating';
 import { addGuestCatch, fetchCatchStats, type CatchStats } from '@/lib/fish-log';
-import { translate, TUTORIAL_MS, archetypeLabel, tideName, tideShort, moonLabel, difficultyText, type GameStringKey } from '@/lib/game-i18n';
+import { createScene, type SceneMode } from '@/lib/game-scene';
+import { DEEP_SEA, pickFish, readPlace, savePlace, type Place } from '@/lib/game-places';
+import { DEFAULT_JIG_STYLE, JIG_STYLES, type JigStyle } from '@/lib/game-jigs';
+import { createTechniqueReader, favour, SUITS_COLOR, SUITS_TEXT, TECHNIQUES, type Suits, type Technique } from '@/lib/game-technique';
+import GameMap from '@/components/game/GameMap';
+import { translate, TUTORIAL_MS, archetypeLabel, tideName, tideShort, moonLabel, difficultyText, type GameLang, type GameStringKey } from '@/lib/game-i18n';
 
 // --- SUPABASE CLIENT INITIALIZATION ---
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -26,10 +35,12 @@ const PENDING_CATCH_KEY = 'fishyology_pending_catch';
 
 // --- GAME CONSTANTS ---
 const MAX_LINE = 400;
-const MAX_DEPTH = 300;
+const MAX_DEPTH = 300; // the deepest spot, which the fight's difficulty is measured against
 const BASE_WIDTH = 360;
 const BASE_HEIGHT = 640;
-const FIT_MAX_WIDTH = 600;
+// The rod follows the pointer across this many pixels in the middle, however wide the
+// game is, so a big screen is no easier or harder. The gauge above is the same width.
+const STEER_WIDTH = 600;
 const DIFF = 0.90;
 const EASE = 2 - DIFF;
 const BASE_REEL = 0.035;
@@ -38,6 +49,9 @@ const HOOK_WINDOW_FRAMES = Math.round(120 * EASE);
 const INSTANT_SNAP_CHANCE = 0.05 * DIFF;
 const START_TENSION = 30 * DIFF;
 const AUTO_ALIGN = 0.02;
+// How far the rod can sit from the fish (on the -1 to 1 scale) before it costs tension.
+// The cyan tablet is drawn exactly this wide, so anywhere on it is safe. Raise for easier.
+const ALIGN_ZONE = 0.1;
 
 const CURRENTS = [
   { name: 'Neap Tide (Light)', short: 'Neap', factor: 20, hex: '#3DDC97', color: 'text-emerald-400', bg: 'bg-emerald-500' },
@@ -71,11 +85,11 @@ interface Encounter extends Fish {
   difficulty: number; stars: number;
 }
 
-type GameState = 'COVER' | 'SETUP' | 'READY' | 'DROPPING' | 'BOTTOM' | 'FISH_ON' | 'FIGHTING' | 'CAUGHT' | 'SNAPPED' | 'ESCAPED';
+type GameState = 'COVER' | 'MAP' | 'SETUP' | 'READY' | 'DROPPING' | 'BOTTOM' | 'FISH_ON' | 'FIGHTING' | 'CAUGHT' | 'SNAPPED' | 'ESCAPED';
 type SpotKey = 'water' | 'depth' | 'line' | 'tide' | 'retrieve' | 'hookset' | 'tension' | 'align' | 'run';
 type DemoMode = 'idle' | 'drop' | 'hookset' | 'fight' | 'run';
 
-interface TutorialStep { eyebrow: string; title: string; body: string; spot: SpotKey; demo: DemoMode; }
+interface TutorialStep { eyebrow: string; title: string; body: string; spot: SpotKey; demo: DemoMode; techniques?: boolean; }
 
 interface LeaderboardEntry {
   id: string;
@@ -101,7 +115,8 @@ interface TimeRemaining {
 // --- TUTORIAL ---
 const TUTORIAL_STEPS: TutorialStep[] = [
   { eyebrow: 'The drop', spot: 'water', demo: 'drop', title: 'Hold to lift, let go to sink', body: 'Tap the water to send the jig down. Holding lifts it, releasing lets it flutter back.' },
-  { eyebrow: 'Depth', spot: 'depth', demo: 'drop', title: 'The ladder is the water column', body: 'Your jig rides this scale from the surface down to 300 m. Every fish has a band it lives in.' },
+  { eyebrow: 'Technique', spot: 'water', demo: 'drop', techniques: true, title: 'Your rhythm picks the fish', body: 'Every jig can catch every fish, but the way you lift and drop it draws some more than others.' },
+  { eyebrow: 'Depth', spot: 'depth', demo: 'drop', title: 'The ladder is the water column', body: 'Your jig rides this scale from the surface down to the seabed. Every fish has a band it lives in.' },
   { eyebrow: 'Line', spot: 'line', demo: 'drop', title: 'Line out runs ahead of depth', body: 'Current bows the line, so the spool always gives up more metres than you have gone down.' },
   { eyebrow: 'Conditions', spot: 'tide', demo: 'drop', title: 'The tide sets the tax', body: 'Heavier jigs cut through the current and hold their depth.' },
   { eyebrow: 'Retrieve', spot: 'retrieve', demo: 'drop', title: 'Reel up in one tap', body: 'Gone too deep or picked the wrong jig? Retrieve brings the jig straight back up so you can choose again. It disappears once a fish is on.' },
@@ -133,7 +148,40 @@ const FISH_SPECIES: Fish[] = [
   { name: "Eightbar Grouper", archetype: "Reef Diver", tip: "Immense structure diver. Never give slack.", minDepth: 150, maxDepth: 300, pullStr: 0.082, erratic: 0.03, aggression: 0.40, stamina: 0.50, runFrames: 70, weightMin: 8, weightMax: 80, color: "text-orange-300" },
   { name: "Almaco Jack", archetype: "Brute", tip: "Huge, tireless. One of the hardest.", minDepth: 5, maxDepth: 160, pullStr: 0.076, erratic: 0.04, aggression: 0.60, stamina: 0.85, runFrames: 170, weightMin: 12, weightMax: 60, color: "text-amber-500" },
   { name: "Oilfish", archetype: "Dead Weight", tip: "Sluggish but crushing. Pure winch war.", minDepth: 100, maxDepth: 300, pullStr: 0.070, erratic: 0.03, aggression: 0.35, stamina: 0.70, runFrames: 120, weightMin: 10, weightMax: 63.5, color: "text-neutral-300" },
-  { name: "Giant Grouper", archetype: "Reef Titan", tip: "The boss. It will try to rock you. Max drag.", minDepth: 180, maxDepth: 300, pullStr: 0.082, erratic: 0.02, aggression: 0.50, stamina: 0.60, runFrames: 90, weightMin: 20, weightMax: 400, color: "text-orange-700" },
+  { name: "Giant Grouper", archetype: "Reef Titan", tip: "The boss. It will try to rock you. Max drag.", minDepth: 40, maxDepth: 300, pullStr: 0.082, erratic: 0.02, aggression: 0.50, stamina: 0.60, runFrames: 90, weightMin: 20, weightMax: 400, color: "text-orange-700" },
+  // Port Dickson's inshore fish. New species go at the end, so card numbers never change.
+  { name: "Crescent Grunter", archetype: "Panfish", tip: "Small, stubborn and jumpy. Reel gently.", minDepth: 0, maxDepth: 35, pullStr: 0.022, erratic: 0.15, aggression: 0.18, stamina: 0.15, runFrames: 45, weightMin: 0.1, weightMax: 0.8, color: "text-stone-300" },
+  { name: "Yellowtail Scad", archetype: "Panfish", tip: "Quick little darts. Keep the line just tight.", minDepth: 1, maxDepth: 80, pullStr: 0.020, erratic: 0.16, aggression: 0.15, stamina: 0.12, runFrames: 40, weightMin: 0.1, weightMax: 0.4, color: "text-lime-300" },
+  { name: "Yellowfin Barracuda", archetype: "Ambusher", tip: "One sharp burst, then it tires fast.", minDepth: 1, maxDepth: 30, pullStr: 0.028, erratic: 0.12, aggression: 0.40, stamina: 0.22, runFrames: 60, weightMin: 0.2, weightMax: 1.2, color: "text-teal-300" },
+  { name: "Spotted Mackerel", archetype: "Screamer", tip: "Fast from the first second. Let it run.", minDepth: 5, maxDepth: 60, pullStr: 0.032, erratic: 0.13, aggression: 0.60, stamina: 0.35, runFrames: 85, weightMin: 0.5, weightMax: 4.5, color: "text-sky-400" },
+  { name: "Fourfinger Threadfin", archetype: "Speedster", tip: "Sudden runs and head-shakes. Stay smooth.", minDepth: 0, maxDepth: 25, pullStr: 0.036, erratic: 0.12, aggression: 0.50, stamina: 0.38, runFrames: 80, weightMin: 0.5, weightMax: 12, color: "text-amber-400" },
+  { name: "Longfin Trevally", archetype: "Bulldog", tip: "Turns its flat side to you. Steady pressure.", minDepth: 2, maxDepth: 60, pullStr: 0.042, erratic: 0.09, aggression: 0.42, stamina: 0.42, runFrames: 90, weightMin: 0.3, weightMax: 3.5, color: "text-slate-200" },
+  { name: "Golden Snapper", archetype: "Reef Diver", tip: "Dives for the rocks. Turn it early.", minDepth: 5, maxDepth: 80, pullStr: 0.055, erratic: 0.06, aggression: 0.40, stamina: 0.42, runFrames: 75, weightMin: 0.5, weightMax: 10.5, color: "text-yellow-400" },
+  { name: "Red Snapper", archetype: "Bulldog", tip: "Heavy head-shakes. Lift it off the bottom.", minDepth: 12, maxDepth: 100, pullStr: 0.050, erratic: 0.05, aggression: 0.38, stamina: 0.48, runFrames: 80, weightMin: 0.8, weightMax: 7.9, color: "text-rose-400" },
+  { name: "Common Grouper", archetype: "Reef Diver", tip: "Bolts for its hole. Never give it slack.", minDepth: 1, maxDepth: 100, pullStr: 0.068, erratic: 0.04, aggression: 0.40, stamina: 0.42, runFrames: 65, weightMin: 1, weightMax: 15, color: "text-orange-400" },
+  { name: "Hardtail Scad", archetype: "Speedster", tip: "Hard, fast runs for its size. Keep it coming.", minDepth: 1, maxDepth: 100, pullStr: 0.034, erratic: 0.13, aggression: 0.48, stamina: 0.38, runFrames: 80, weightMin: 0.3, weightMax: 4, color: "text-emerald-400" },
+  { name: "Houndfish", archetype: "Acrobat", tip: "Leaps and thrashes near the top. Stay in line.", minDepth: 0, maxDepth: 25, pullStr: 0.030, erratic: 0.16, aggression: 0.50, stamina: 0.30, runFrames: 70, weightMin: 0.5, weightMax: 6.4, color: "text-cyan-300" },
+  { name: "Bigeye Trevally", archetype: "Speedster", tip: "Hits hard, then runs with the school. Keep pressure on.", minDepth: 1, maxDepth: 96, pullStr: 0.048, erratic: 0.10, aggression: 0.52, stamina: 0.48, runFrames: 95, weightMin: 0.5, weightMax: 18, color: "text-slate-200" },
+  // Added with the jigging species list for the six offshore spots.
+  { name: "Longtail Tuna", archetype: "Speedster", tip: "Long, fast runs. Let the drag do the work.", minDepth: 0, maxDepth: 100, pullStr: 0.048, erratic: 0.10, aggression: 0.62, stamina: 0.58, runFrames: 120, weightMin: 2, weightMax: 35.9, color: "text-blue-400" },
+  { name: "Mackerel Tuna", archetype: "Speedster", tip: "Never stops shaking. Keep the line tight.", minDepth: 0, maxDepth: 150, pullStr: 0.042, erratic: 0.12, aggression: 0.58, stamina: 0.48, runFrames: 95, weightMin: 1, weightMax: 14, color: "text-sky-400" },
+  { name: "Yellowfin Tuna", archetype: "Marathoner", tip: "Deep, circling power. Settle in for a long one.", minDepth: 10, maxDepth: 250, pullStr: 0.082, erratic: 0.07, aggression: 0.80, stamina: 0.85, runFrames: 180, weightMin: 5, weightMax: 200, color: "text-yellow-400" },
+  { name: "Bigeye Tuna", archetype: "Marathoner", tip: "Heavy and deep. Gain line a little at a time.", minDepth: 50, maxDepth: 300, pullStr: 0.084, erratic: 0.05, aggression: 0.75, stamina: 0.88, runFrames: 180, weightMin: 10, weightMax: 197, color: "text-indigo-300" },
+  { name: "Skipjack Tuna", archetype: "Speedster", tip: "Quick and frantic. Smooth pressure lands it.", minDepth: 0, maxDepth: 150, pullStr: 0.038, erratic: 0.14, aggression: 0.56, stamina: 0.42, runFrames: 85, weightMin: 1, weightMax: 34.5, color: "text-cyan-300" },
+  { name: "Wahoo", archetype: "Screamer", tip: "One of the fastest runs at sea. Hands off the reel!", minDepth: 0, maxDepth: 150, pullStr: 0.054, erratic: 0.11, aggression: 0.82, stamina: 0.55, runFrames: 140, weightMin: 5, weightMax: 83, color: "text-sky-400" },
+  { name: "Diamond Trevally", archetype: "Bulldog", tip: "Turns its flat side and circles. Steady pressure.", minDepth: 10, maxDepth: 100, pullStr: 0.052, erratic: 0.07, aggression: 0.42, stamina: 0.55, runFrames: 105, weightMin: 1, weightMax: 25, color: "text-slate-200" },
+  { name: "Bluefin Trevally", archetype: "Brute", tip: "Hits hard and heads for the reef. Lean on it.", minDepth: 1, maxDepth: 190, pullStr: 0.060, erratic: 0.08, aggression: 0.60, stamina: 0.60, runFrames: 120, weightMin: 1, weightMax: 43.5, color: "text-blue-400" },
+  { name: "Mangrove Jack", archetype: "Reef Diver", tip: "Straight for the rocks. Stop it early.", minDepth: 1, maxDepth: 120, pullStr: 0.064, erratic: 0.06, aggression: 0.45, stamina: 0.42, runFrames: 70, weightMin: 1, weightMax: 12, color: "text-rose-400" },
+  { name: "Red Emperor", archetype: "Bulldog", tip: "Big, slow head-shakes. Lift and hold.", minDepth: 5, maxDepth: 180, pullStr: 0.060, erratic: 0.05, aggression: 0.38, stamina: 0.55, runFrames: 90, weightMin: 1, weightMax: 32.7, color: "text-rose-400" },
+  { name: "Longnose Emperor", archetype: "Bulldog", tip: "Stubborn head-shakes. Keep it off the reef.", minDepth: 1, maxDepth: 185, pullStr: 0.054, erratic: 0.07, aggression: 0.42, stamina: 0.48, runFrames: 85, weightMin: 1, weightMax: 14, color: "text-emerald-400" },
+  { name: "Blue-lined Snapper", archetype: "Panfish", tip: "Small and busy. Reel gently.", minDepth: 3, maxDepth: 150, pullStr: 0.022, erratic: 0.14, aggression: 0.18, stamina: 0.16, runFrames: 45, weightMin: 0.1, weightMax: 1, color: "text-yellow-400" },
+  { name: "Pearl Perch", archetype: "Deep Steady", tip: "Solid and honest. Bring it up smoothly.", minDepth: 70, maxDepth: 180, pullStr: 0.046, erratic: 0.05, aggression: 0.34, stamina: 0.42, runFrames: 75, weightMin: 0.5, weightMax: 7, color: "text-pink-300" },
+  { name: "Rusty Jobfish", archetype: "Deep Steady", tip: "Fast for a deep fish. Expect one good run.", minDepth: 50, maxDepth: 300, pullStr: 0.050, erratic: 0.08, aggression: 0.46, stamina: 0.50, runFrames: 95, weightMin: 1, weightMax: 11.5, color: "text-orange-300" },
+  { name: "Painted Sweetlips", archetype: "Bulldog", tip: "Slow, heavy pulls. Don't rush its soft mouth.", minDepth: 2, maxDepth: 100, pullStr: 0.044, erratic: 0.06, aggression: 0.30, stamina: 0.42, runFrames: 75, weightMin: 0.5, weightMax: 6.3, color: "text-stone-300" },
+  { name: "Starry Triggerfish", archetype: "Panfish", tip: "Short, strong tugs. Mind the teeth.", minDepth: 7, maxDepth: 150, pullStr: 0.032, erratic: 0.10, aggression: 0.30, stamina: 0.28, runFrames: 50, weightMin: 0.3, weightMax: 3, color: "text-teal-300" },
+  { name: "Lizardfish", archetype: "Panfish", tip: "Grabs the jig and hangs on. Just wind.", minDepth: 10, maxDepth: 100, pullStr: 0.020, erratic: 0.08, aggression: 0.30, stamina: 0.12, runFrames: 35, weightMin: 0.1, weightMax: 2, color: "text-stone-300" },
+  { name: "Squirrelfish", archetype: "Panfish", tip: "Small, spiny and lively. Easy does it.", minDepth: 1, maxDepth: 122, pullStr: 0.024, erratic: 0.13, aggression: 0.24, stamina: 0.18, runFrames: 45, weightMin: 0.1, weightMax: 2.6, color: "text-orange-400" },
+  { name: "Blacktip Reef Shark", archetype: "Brute", tip: "Raw power. Let it run and stay patient.", minDepth: 0, maxDepth: 75, pullStr: 0.074, erratic: 0.06, aggression: 0.70, stamina: 0.70, runFrames: 150, weightMin: 3, weightMax: 13.6, color: "text-neutral-300" },
 ];
 
 const COVER_BUBBLES = [
@@ -147,7 +195,9 @@ const COVER_BUBBLES = [
   { left: '91%', size: 5, delay: 5.0, dur: 11.5 },
 ];
 
-const COVER_MARQUEE = ['Giant Grouper', 'Dogtooth Tuna', 'Sailfish', 'Giant Trevally', 'Amberjack', 'Narrow-barred Spanish Mackerel', 'Ruby Snapper', 'Eightbar Grouper'];
+
+// The fish on the line while the tutorial plays its demos.
+const DEMO_FISH = { name: 'Giant Trevally', weightKg: 24 };
 
 // --- HELPERS ---
 const FRAME_MS = 1000 / 60;
@@ -155,60 +205,6 @@ function smoothFactor(k: number, dt: number): number { return 1 - Math.pow(1 - k
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const buzz = (pattern: number | number[]) => { try { navigator.vibrate?.(pattern); } catch { /* unsupported */ } };
 const kg3 = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(3) : '—');
-
-// --- TIME-OF-DAY SKY & SEA ENGINE ---
-// Palette evokes a bright tropical offshore scene (turquoise water, warm sky),
-// cycled across the day. Clock is Malaysia time (UTC+8), matching the moon/tide model.
-const TAU = Math.PI * 2;
-const HORIZON_FRAC = 0.3;               // water starts at this fraction of H
-type RGB = [number, number, number];
-interface SkyStop { h: number; top: RGB; hor: RGB; sea: RGB; sun: RGB; light: number; }
-
-// Keyframes: h (hour 0–24), top/horizon sky, upper-sea tint, sun/moon-glow tint, light 0–1.
-const SKY_STOPS: SkyStop[] = [
-  { h: 0.0,  top: [6, 10, 20],    hor: [14, 26, 42],    sea: [7, 22, 32],    sun: [70, 90, 120],   light: 0.10 },
-  { h: 5.0,  top: [10, 20, 42],   hor: [46, 54, 86],    sea: [10, 28, 44],   sun: [120, 130, 160], light: 0.18 },
-  { h: 6.4,  top: [36, 70, 116],  hor: [233, 150, 96],  sea: [26, 72, 92],   sun: [255, 214, 170], light: 0.55 },
-  { h: 8.0,  top: [26, 104, 170], hor: [150, 200, 214], sea: [16, 116, 146], sun: [255, 240, 214], light: 0.86 },
-  { h: 12.0, top: [30, 120, 190], hor: [168, 214, 226], sea: [16, 130, 160], sun: [255, 250, 236], light: 1.00 },
-  { h: 16.0, top: [40, 116, 172], hor: [206, 200, 172], sea: [18, 112, 138], sun: [255, 238, 200], light: 0.86 },
-  { h: 17.6, top: [54, 86, 140],  hor: [246, 160, 88],  sea: [34, 90, 112],  sun: [255, 196, 132], light: 0.60 },
-  { h: 18.8, top: [52, 48, 96],   hor: [250, 108, 66],  sea: [36, 60, 86],   sun: [255, 150, 96],  light: 0.40 },
-  { h: 19.7, top: [26, 30, 66],   hor: [126, 72, 112],  sea: [20, 38, 62],   sun: [150, 110, 150], light: 0.22 },
-  { h: 21.0, top: [10, 16, 36],   hor: [30, 34, 64],    sea: [11, 26, 40],   sun: [90, 100, 130],  light: 0.12 },
-  { h: 24.0, top: [6, 10, 20],    hor: [14, 26, 42],    sea: [7, 22, 32],    sun: [70, 90, 120],   light: 0.10 },
-];
-
-const lerpN = (a: number, b: number, t: number) => a + (b - a) * t;
-const mixRGB = (a: RGB, b: RGB, t: number): RGB => [lerpN(a[0], b[0], t), lerpN(a[1], b[1], t), lerpN(a[2], b[2], t)];
-const rgbCss = (c: RGB, a?: number) => a == null ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
-
-function skyPaletteAt(h: number) {
-  let a = SKY_STOPS[0], b = SKY_STOPS[SKY_STOPS.length - 1];
-  for (let i = 0; i < SKY_STOPS.length - 1; i++) {
-    if (h >= SKY_STOPS[i].h && h <= SKY_STOPS[i + 1].h) { a = SKY_STOPS[i]; b = SKY_STOPS[i + 1]; break; }
-  }
-  const t = clamp((h - a.h) / ((b.h - a.h) || 1), 0, 1);
-  return {
-    top: mixRGB(a.top, b.top, t),
-    hor: mixRGB(a.hor, b.hor, t),
-    sea: mixRGB(a.sea, b.sea, t),
-    sun: mixRGB(a.sun, b.sun, t),
-    light: lerpN(a.light, b.light, t),
-  };
-}
-
-// Sun arcs across the sky between rise/set; otherwise the moon takes the same arc.
-function celestialAt(h: number, W: number, H: number) {
-  const horizonY = H * HORIZON_FRAC;
-  const RISE = 6.2, SET = 19.0;
-  if (h >= RISE && h <= SET) {
-    const f = (h - RISE) / (SET - RISE);
-    return { x: W * (0.10 + 0.80 * f), y: horizonY - Math.sin(Math.PI * f) * H * 0.24, isMoon: false };
-  }
-  const nf = ((h - SET + 24) % 24) / ((RISE + 24) - SET);
-  return { x: W * (0.10 + 0.80 * nf), y: horizonY - Math.sin(Math.PI * nf) * H * 0.20, isMoon: true };
-}
 
 const ACCENT_HEX: Record<string, string> = {
   'text-slate-300': '#cbd5e1', 'text-cyan-300': '#67e8f9', 'text-green-400': '#4ade80',
@@ -303,7 +299,7 @@ const starHex = (n: number) => n >= 5 ? '#FF3B47' : n >= 4 ? '#FF8A3B' : n >= 3 
 function StatRow({ label, value, color }: { label: string; value: number; color: string }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="fs-label w-[74px] shrink-0">{label}</span>
+      <span className="fs-label w-[74px] desk:w-[96px] shrink-0">{label}</span>
       <div className="flex-1 h-[3px] bg-[#111A22]">
         <div className="h-full" style={{ width: `${clamp(value * 100, 0, 100)}%`, backgroundColor: color }} />
       </div>
@@ -311,15 +307,80 @@ function StatRow({ label, value, color }: { label: string; value: number; color:
   );
 }
 
+/** Which fish a jig or technique favours. */
+function SuitsTag({ suits, lang }: { suits: Suits; lang: GameLang }) {
+  return <span className="text-[13px] font-semibold" style={{ color: SUITS_COLOR[suits] }}>{SUITS_TEXT[suits][lang]}</span>;
+}
+
+/** The four techniques side by side: the path each one draws, its rhythm, and what it draws in. */
+function TechniqueChart({ lang }: { lang: GameLang }) {
+  return (
+    <ul className="mt-3 grid grid-cols-4 gap-1.5">
+      {TECHNIQUES.map((tech) => (
+        <li key={tech.id} className="flex flex-col items-center rounded-[12px] border border-[#1C2733] bg-[#05070A] px-1 pb-2 pt-2 text-center">
+          <svg aria-hidden="true" viewBox="0 0 48 56" className="h-[52px]"><path d={tech.path} fill="none" stroke={SUITS_COLOR[tech.suits]} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          <span className="mt-1.5 text-[12px] font-bold leading-tight text-white">{tech.name[lang]}</span>
+          <span className="mt-1 text-[11px] leading-tight text-[#B8C4D0]">{tech.rhythm[lang]}</span>
+          <span className="mt-auto pt-1 text-[11px] font-semibold leading-tight" style={{ color: SUITS_COLOR[tech.suits] }}>{SUITS_TEXT[tech.suits][lang]}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The jig as it looks on the line, nose up, drawn around (0, 0) at the given length. */
+function JigShape({ style, length }: { style: JigStyle; length: number }) {
+  const h = length, w = (length / style.length) * 0.225 * style.width, id = `jig-${style.id}`;
+  const d = `M0 ${-h / 2}` + style.outline.map((c) => `C${c.map((v, i) => (v * (i % 2 ? h : w)).toFixed(2)).join(' ')}`).join('') + 'Z';
+  return (
+    <>
+      <defs>
+        <linearGradient id={id} x1=".05" x2=".95">
+          {[0, 0.4, 0.62, 1].map((at, i) => <stop key={at} offset={at} stopColor={`rgb(${style.colors[i].join()})`} />)}
+        </linearGradient>
+      </defs>
+      <path d={d} fill={`url(#${id})`} />
+      <circle cy={-h * 0.34} r={Math.max(1, h * 0.032)} fill="#05070A" stroke="#fff" strokeWidth=".6" />
+    </>
+  );
+}
+
+function JigIcon({ style, size }: { style: JigStyle; size: number }) {
+  const h = size * style.length;
+  return <svg viewBox={`-9 ${-h / 2} 18 ${h}`} width="18" height={h}><JigShape style={style} length={h} /></svg>;
+}
+
+/** The path each jig takes on the way down, traced from the movement the game really uses. */
+const FALL_PATHS = new Map(JIG_STYLES.map((style) => {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 120; i++) {
+    const t = (i / 120) * style.preview, at = style.fall(t);
+    pts.push([32 + at.x * 165, 24 + ((0.045 * t + at.y) / (0.045 * style.preview)) * 46]);
+  }
+  const [x, y] = pts[120], [px, py] = pts[112];
+  return [style.id, { d: 'M' + pts.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L'), x, y, turn: (Math.atan2(y - py, x - px) * 180) / Math.PI }];
+}));
+
+function JigFallIcon({ style, on }: { style: JigStyle; on: boolean }) {
+  const path = FALL_PATHS.get(style.id)!;
+  const ink = on ? '#4DD0E1' : '#8FA0AF';
+  return (
+    <svg viewBox="0 0 64 80" className="h-[70px] w-full max-w-[64px] desk:h-[80px]">
+      <g transform="translate(32 10) rotate(-90)"><JigShape style={style} length={36 * style.length} /></g>
+      <path d={path.d} fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5 0L-2 -3.600L-2 3.600Z" fill={ink} transform={`translate(${path.x.toFixed(1)} ${path.y.toFixed(1)}) rotate(${path.turn.toFixed(0)})`} />
+    </svg>
+  );
+}
+
+/** Whether a press landed on a button that does something, for the click sound. */
+const isLiveButton = (target: EventTarget) =>
+  target instanceof Element && !!target.closest('button:not(:disabled):not([aria-disabled="true"])');
+
 // --- INTERNAL SIMULATOR COMPONENT ---
-function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginRequest, onProfileRequest }: { 
-  user: any; 
-  hasProfile: boolean; 
-  playerName: string;
-  onCatchSaved: () => void;
-  onLoginRequest: () => void;
-  onProfileRequest: () => void;
-}) {
+function FishingSimulator({ account, onCatchSaved }: { account: HubAccount; onCatchSaved: () => void }) {
+  const { user, hasProfile, profile } = account;
+  const playerName = profile?.displayName ?? '';
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { lang, t } = useGameLanguage();
   // The render loop sets some text directly, so it reads the language from a ref.
@@ -342,11 +403,18 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
   const spoolWarnRef = useRef<HTMLDivElement>(null);
   const hookTimerBarRef = useRef<HTMLDivElement>(null);
 
-  const [gameState, setGameState] = useState<GameState>('COVER');
+  const [gameState, showGameState] = useState<GameState>('COVER');
+  // The game loop reads the ref, so both change together. If the ref waited for the next
+  // render, the loop could run a frame of a fight whose fish is already gone.
+  const gameStateRef = useRef<GameState>(gameState);
+  const setGameState = useCallback((next: GameState) => { gameStateRef.current = next; showGameState(next); }, []);
   const [activeCurrent, setActiveCurrent] = useState<Current>(CURRENTS[0]);
   const [moonPhase, setMoonPhase] = useState("");
   const [localTime, setLocalTime] = useState("");
   const [selectedJig, setSelectedJig] = useState<Jig>(JIGS[1]);
+  const [jigStyle, setJigStyle] = useState<JigStyle>(DEFAULT_JIG_STYLE);
+  const [technique, setTechnique] = useState<Technique | null>(null);
+  const [techniqueReader] = useState(createTechniqueReader);
   const [caughtFish, setCaughtFish] = useState<Encounter | null>(null);
   const [snapReason, setSnapReason] = useState<{ key: GameStringKey; fish?: string } | null>(null);
   const [hookSets, setHookSets] = useState(0);
@@ -355,6 +423,9 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
   // Catch card: the player's tally for the species just landed, and whether the card is open.
   const [catchStats, setCatchStats] = useState<CatchStats | null>(null);
   const [cardOpen, setCardOpen] = useState(false);
+  // The catch log, ranking or profile, open over a screen between drops.
+  const [hub, setHub] = useState<HubTab | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
   const caughtAtRef = useRef<Date>(new Date());
   const loggedRef = useRef<unknown>(null);
 
@@ -377,12 +448,20 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
   const animationFrameId = useRef<number | undefined>(undefined);
   const coverSeen = useRef(false);
 
-  const gameStateRef = useRef<GameState>(gameState);
+  // The fishing spot. The last one chosen is remembered on this device.
+  const [place, setPlace] = useState<Place>(DEEP_SEA);
+  const placeRef = useRef<Place>(place);
+  useEffect(() => { placeRef.current = place; }, [place]);
+  useEffect(() => { setPlace(readPlace()); }, []);
+  const choosePlace = useCallback((next: Place) => { setPlace(next); savePlace(next); }, []);
+
   const activeCurrentRef = useRef<Current>(activeCurrent);
   const selectedJigRef = useRef<Jig>(selectedJig);
-  useEffect(() => { gameStateRef.current = gameState; }, [gameState]);
+  const jigStyleRef = useRef<JigStyle>(jigStyle);
+  const techniqueRef = useRef<Technique | null>(null);
   useEffect(() => { activeCurrentRef.current = activeCurrent; }, [activeCurrent]);
   useEffect(() => { selectedJigRef.current = selectedJig; }, [selectedJig]);
+  useEffect(() => { jigStyleRef.current = jigStyle; }, [jigStyle]);
 
   const spoolTierRef = useRef('');
   const tensionTierRef = useRef('');
@@ -390,8 +469,9 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
   const wasRunningRef = useRef(false);
 
   const gameData = useRef({
-    depth: 0, lineOut: 0, velocity: 0, rodTipY: BASE_HEIGHT * 0.6,
+    depth: 0, lineOut: 0, velocity: 0,
     tension: 0, fishX: 0, fishTargetX: 0, rodX: 0, runTimer: 0, runsRemaining: 0,
+    away: 0, // metres the fish has run along the seabed, once it can't go any deeper
     activeFish: null as Encounter | null, hookWindowTimer: 0
   });
 
@@ -418,12 +498,12 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
     try {
       if (next) {
         await rootRef.current?.requestFullscreen?.();
-        await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock?.('portrait');
+        if (isTouch) await (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })?.lock?.('portrait');
       } else if (document.fullscreenElement) {
         await document.exitFullscreen();
       }
     } catch { /* CSS fit still applies */ }
-  }, [fitScreen]);
+  }, [fitScreen, isTouch]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -436,7 +516,9 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       const rect = holder.getBoundingClientRect();
       const w = Math.max(240, Math.round(rect.width));
       const h = Math.max(360, Math.round(rect.height));
-      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      // Sharper than 2x costs frames on phones and isn't visible; on a big monitor, the
+      // total number of pixels is what costs, so that is capped too.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(4_500_000 / (w * h))));
 
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -447,7 +529,6 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       const prev = dims.current;
       dims.current = { w, h };
       pointerX.current = clamp(pointerX.current * (w / (prev.w || w)), 0, w);
-      gameData.current.rodTipY = gameData.current.rodTipY * (h / (prev.h || h));
     };
 
     applySize();
@@ -459,13 +540,16 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
 
   const resetDrop = useCallback(() => {
     hasJigged.current = false;
+    techniqueReader.reset();
+    techniqueRef.current = null;
+    setTechnique(null);
     dropBiteDepth.current = null;
     isInteracting.current = false;
     pointerHeld.current = false;
     pointerX.current = dims.current.w / 2;
     gameData.current = {
-      depth: 0, lineOut: 0, velocity: 0, rodTipY: dims.current.h * 0.6,
-      tension: 0, fishX: 0, fishTargetX: 0, rodX: 0, runTimer: 0, runsRemaining: 0,
+      depth: 0, lineOut: 0, velocity: 0,
+      tension: 0, fishX: 0, fishTargetX: 0, rodX: 0, runTimer: 0, runsRemaining: 0, away: 0,
       activeFish: null, hookWindowTimer: 0
     };
     setEncounter(null);
@@ -474,7 +558,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
     setCatchStats(null);
     setCardOpen(false);
     setGameState(coverSeen.current ? 'SETUP' : 'COVER');
-  }, []);
+  }, [setGameState, techniqueReader]);
 
   const generateConditions = useCallback(() => {
     const { timeString, phaseName, currentObj } = getMoonAndTideData();
@@ -545,15 +629,24 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
 
   const leaveCover = useCallback(() => {
     coverSeen.current = true;
-    setGameState('SETUP');
-  }, []);
+    setGameState('MAP');
+  }, [setGameState]);
+
+  const openHub = useCallback((tab: HubTab) => { setEditingProfile(false); setHub(tab); }, []);
+  const closeHub = useCallback(() => { setEditingProfile(false); setHub(null); }, []);
+
+  const backToCover = useCallback(() => {
+    coverSeen.current = false;
+    closeHub();
+    resetDrop();
+  }, [closeHub, resetDrop]);
 
   const coverToTutorial = useCallback(() => {
     coverSeen.current = true;
     setGameState('SETUP');
     setTutorialStep(0);
     setTutorialOpen(true);
-  }, []);
+  }, [setGameState]);
 
   const nextTutorial = useCallback(() => {
     if (tutorialStep >= TUTORIAL_STEPS.length - 1) { closeTutorial(); return; }
@@ -607,8 +700,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
   const triggerBite = useCallback(() => {
     dropBiteDepth.current = null;
     const depth = gameData.current.depth;
-    const available = FISH_SPECIES.filter(f => depth >= f.minDepth && depth <= f.maxDepth);
-    const species = available.length > 0 ? available[Math.floor(Math.random() * available.length)] : FISH_SPECIES[2];
+    const species = pickFish(placeRef.current, depth, FISH_SPECIES, (name) => favour(name, jigStyleRef.current.suits, techniqueRef.current?.suits));
 
     if (Math.random() <= INSTANT_SNAP_CHANCE) {
       buzz(120);
@@ -633,7 +725,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       setHookSets(0);
       setGameState('FISH_ON');
     }
-  }, []);
+  }, [setGameState]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -644,13 +736,14 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
     const JIG_PULL_VELOCITY = -0.0333;
     const ACCELERATION_RATE = 0.05;
     const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const drawScene = createScene();
+    const playSound = startPlaySound(canvas);
     let lastTime = performance.now();
 
     const render = (now: number) => {
       animationFrameId.current = requestAnimationFrame(render);
       const W = dims.current.w;
       const H = dims.current.h;
-      const rodJiggingY = H * 0.3;
 
       let dt = (now - lastTime) / FRAME_MS;
       lastTime = now;
@@ -660,6 +753,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       const state = gameStateRef.current;
       const activeCur = activeCurrentRef.current;
       const jig = selectedJigRef.current;
+      const seabed = placeRef.current.depth;
       const demo = demoRef.current.mode;
 
       let isMaxLine = false;
@@ -669,11 +763,11 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         demoRef.current.t += dt;
         const t = demoRef.current.t;
         if (demo === 'drop') {
-          gameData.current.depth = (t * 0.55) % MAX_DEPTH;
+          gameData.current.depth = (t * 0.55 * Math.max(0.35, seabed / MAX_DEPTH)) % seabed;
         } else if (demo === 'hookset') {
-          gameData.current.depth = 128;
+          gameData.current.depth = seabed * 0.43;
         } else {
-          gameData.current.depth = 90 + Math.sin(t / 90) * 26;
+          gameData.current.depth = seabed * (0.3 + Math.sin(t / 90) * 0.087);
           gameData.current.tension = demo === 'run' ? 62 + Math.sin(t / 22) * 30 : 44 + Math.sin(t / 40) * 32;
           gameData.current.fishX = Math.sin(t / 55) * 0.75;
           gameData.current.rodX = Math.sin(t / 55 - 1.1) * 0.55;
@@ -683,6 +777,9 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       }
 
       if (demo === 'idle' && (state === 'DROPPING' || state === 'BOTTOM')) {
+        const seen = techniqueReader.tick(isInteracting.current, (dt * FRAME_MS) / 1000);
+        if (seen !== techniqueRef.current) { techniqueRef.current = seen; setTechnique(seen); }
+
         if (dropBiteDepth.current !== null && gameData.current.depth >= dropBiteDepth.current) { triggerBite(); return; }
         if (hasJigged.current && gameData.current.depth > 10 && Math.random() < 0.0012 * dt) { triggerBite(); return; }
 
@@ -704,10 +801,11 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
           gameData.current.depth = MAX_LINE / (1 + (activeCur.factor / jig.weight));
           gameData.current.velocity = 0;
         }
-        if (gameData.current.depth >= MAX_DEPTH && state !== 'BOTTOM') {
-          gameData.current.depth = MAX_DEPTH;
+        if (gameData.current.depth >= seabed) {
+          gameData.current.depth = seabed; // rests here until it is lifted
           gameData.current.velocity = 0;
-          setGameState('BOTTOM');
+          gameData.current.lineOut = seabed * (1 + (activeCur.factor / jig.weight));
+          if (state !== 'BOTTOM') setGameState('BOTTOM');
         }
       }
 
@@ -717,11 +815,11 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
           gameData.current.activeFish = null;
           setEncounter(null);
           setHookSets(0);
-          setGameState(gameData.current.depth >= MAX_DEPTH ? 'BOTTOM' : 'DROPPING');
+          setGameState(gameData.current.depth >= seabed ? 'BOTTOM' : 'DROPPING');
         } else {
           gameData.current.velocity += (jig.termVel - gameData.current.velocity) * smoothFactor(ACCELERATION_RATE, dt);
           gameData.current.depth += gameData.current.velocity * dt;
-          if (gameData.current.depth >= MAX_DEPTH) { gameData.current.depth = MAX_DEPTH; gameData.current.velocity = 0; }
+          if (gameData.current.depth >= seabed) { gameData.current.depth = seabed; gameData.current.velocity = 0; }
           gameData.current.lineOut = gameData.current.depth * (1 + (activeCur.factor / jig.weight));
         }
       }
@@ -742,7 +840,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         wasRunningRef.current = running;
 
         if (pointerHeld.current) {
-          const pointerNorm = (pointerX.current / W) * 2 - 1;
+          const pointerNorm = clamp((pointerX.current - W / 2) / (Math.min(W, STEER_WIDTH) / 2), -1, 1);
           gameData.current.rodX += (pointerNorm - gameData.current.rodX) * smoothFactor(0.2, dt);
         } else {
           gameData.current.rodX += (gameData.current.fishX - gameData.current.rodX) * smoothFactor(AUTO_ALIGN, dt);
@@ -752,7 +850,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         if (Math.random() < erraticChance) gameData.current.fishTargetX = (Math.random() * 2) - 1;
         gameData.current.fishX += (gameData.current.fishTargetX - gameData.current.fishX) * smoothFactor(running ? 0.03 : 0.015, dt);
 
-        const alignmentPenalty = Math.abs(gameData.current.fishX - gameData.current.rodX);
+        const alignmentPenalty = Math.max(0, Math.abs(gameData.current.fishX - gameData.current.rodX) - ALIGN_ZONE);
         let tensionDelta = 0;
         let depthDelta = 0;
 
@@ -770,8 +868,12 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         }
 
         gameData.current.tension = clamp(gameData.current.tension + tensionDelta * dt, 0, 100);
-        gameData.current.depth += depthDelta * dt;
-        gameData.current.lineOut = gameData.current.depth * (1 + (activeCur.factor / jig.weight));
+        // A fish on the bottom keeps running along it: line still goes out, and has to be won
+        // back before the fish comes up.
+        const reach = gameData.current.depth + gameData.current.away + depthDelta * dt;
+        gameData.current.depth = Math.min(reach, seabed);
+        gameData.current.away = Math.max(0, reach - seabed);
+        gameData.current.lineOut = reach * (1 + (activeCur.factor / jig.weight));
 
         if (gameData.current.tension >= 100) {
           buzz(150);
@@ -796,7 +898,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       const showFight = state === 'FIGHTING' || demo === 'fight' || demo === 'run';
 
       if (depthTextRef.current) depthTextRef.current.innerText = gameData.current.depth.toFixed(1);
-      if (depthMarkerRef.current) { depthMarkerRef.current.style.top = `${clamp(gameData.current.depth / MAX_DEPTH, 0, 1) * 100}%`; }
+      if (depthMarkerRef.current) { depthMarkerRef.current.style.top = `${clamp(gameData.current.depth / seabed, 0, 1) * 100}%`; }
       if (spoolTextRef.current) spoolTextRef.current.innerText = gameData.current.lineOut.toFixed(0);
 
       if (spoolBarRef.current) {
@@ -828,11 +930,13 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         if (alignFishRef.current) alignFishRef.current.style.left = `${fx}%`;
         if (alignRodRef.current) alignRodRef.current.style.left = `${rx}%`;
         if (alignGapRef.current) {
-          alignGapRef.current.style.left = `${Math.min(fx, rx)}%`;
-          alignGapRef.current.style.width = `${Math.abs(fx - rx)}%`;
+          // Red only from the end of the tablet out to the rod.
+          const edge = fx + Math.sign(rx - fx) * Math.min(Math.abs(rx - fx), ALIGN_ZONE * 50);
+          alignGapRef.current.style.left = `${Math.min(edge, rx)}%`;
+          alignGapRef.current.style.width = `${Math.abs(edge - rx)}%`;
         }
         const gap = Math.abs(gameData.current.fishX - gameData.current.rodX);
-        const aTier = gap > 0.55 ? 'wide' : gap > 0.25 ? 'off' : 'on';
+        const aTier = gap > 0.55 ? 'wide' : gap > ALIGN_ZONE ? 'off' : 'on';
         if (alignTierRef.current !== aTier && alignTextRef.current) {
           alignTierRef.current = aTier;
           alignTextRef.current.innerText = translate(langRef.current, aTier === 'wide' ? 'align.wide' : aTier === 'off' ? 'align.off' : 'align.on');
@@ -845,155 +949,55 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         hookTimerBarRef.current.style.width = `${Math.max(0, (gameData.current.hookWindowTimer / HOOK_WINDOW_FRAMES) * 100)}%`;
       }
 
-      const drawFighting = showFight;
-      const boatRockingOffset = Math.sin(Date.now() / 600) * (H * 0.0125);
-      const rodRestingY = (H * 0.6) + boatRockingOffset;
-      const targetRodY = isInteracting.current && !drawFighting ? rodJiggingY : rodRestingY;
-      gameData.current.rodTipY += (targetRodY - gameData.current.rodTipY) * smoothFactor(0.2, dt);
+      const mode: SceneMode =
+        demo === 'drop' ? 'sink'
+        : demo === 'hookset' ? 'strike'
+        : showFight ? 'fight'
+        : state === 'COVER' ? 'cover'
+        : state === 'DROPPING' || state === 'BOTTOM' ? 'sink'
+        : state === 'FISH_ON' ? 'strike'
+        : state === 'CAUGHT' ? 'landed'
+        : state === 'SNAPPED' || state === 'ESCAPED' ? 'lost'
+        : 'surface';
 
-      // --- ANIMATED, TIME-OF-DAY SKY & SEA ---
-      const klHour = ((Date.now() / 3600000) + 8) % 24;   // Malaysia time (UTC+8)
-      const wavT = reducedMotion ? 0 : now * 0.001;        // animation clock (s)
-      const pal = skyPaletteAt(klHour);
-      const cel = celestialAt(klHour, W, H);
-      const horizonY = H * HORIZON_FRAC;
+      drawScene(ctx, {
+        W, H, now, dt, reducedMotion, mode, running,
+        hour: mode === 'cover' ? 8.5 : ((Date.now() / 3600000) + 8) % 24, // a bright morning on the cover, then Malaysia time (UTC+8)
+        place: mode === 'cover' ? DEEP_SEA : placeRef.current,
+        depth: gameData.current.depth,
+        tension: gameData.current.tension,
+        fishX: gameData.current.fishX,
+        rodX: gameData.current.rodX,
+        lifting: isInteracting.current,
+        spoolEmpty: isMaxLine,
+        currentFactor: activeCur.factor,
+        jigWeight: jig.weight,
+        jigStyle: jigStyleRef.current,
+        dart: techniqueRef.current?.dart ?? 0.035,
+        fish: demo !== 'idle' ? DEMO_FISH : gameData.current.activeFish,
+      });
 
-      ctx.clearRect(0, 0, W, H);
-
-      // Sky gradient (top → horizon)
-      const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
-      sky.addColorStop(0, rgbCss(pal.top));
-      sky.addColorStop(1, rgbCss(pal.hor));
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, W, horizonY);
-
-      // Stars (fade in as the sky darkens)
-      if (pal.light < 0.3) {
-        const sa = clamp((0.3 - pal.light) / 0.3, 0, 1);
-        for (let i = 0; i < 36; i++) {
-          const sx = (Math.sin(i * 127.1) * 0.5 + 0.5) * W;
-          const sy = (Math.sin(i * 311.7) * 0.5 + 0.5) * horizonY * 0.92;
-          const tw = 0.45 + 0.55 * Math.sin(wavT * 1.4 + i);
-          ctx.fillStyle = rgbCss([230, 240, 255], 0.55 * sa * tw);
-          ctx.fillRect(sx, sy, 1.4, 1.4);
-        }
-      }
-
-      // Sun / moon glow + disc
-      const glowR = H * (cel.isMoon ? 0.11 : 0.17);
-      const glow = ctx.createRadialGradient(cel.x, cel.y, 0, cel.x, cel.y, glowR);
-      glow.addColorStop(0, rgbCss(pal.sun, (cel.isMoon ? 0.45 : 0.8) * clamp(pal.light + 0.25, 0, 1)));
-      glow.addColorStop(1, rgbCss(pal.sun, 0));
-      ctx.fillStyle = glow;
-      ctx.fillRect(cel.x - glowR, cel.y - glowR, glowR * 2, glowR * 2);
-      const discR = cel.isMoon ? H * 0.017 : H * 0.026;
-      ctx.fillStyle = rgbCss(cel.isMoon ? [214, 224, 240] : pal.sun, cel.isMoon ? 0.9 : 0.96);
-      ctx.beginPath();
-      ctx.arc(cel.x, cel.y, discR, 0, TAU);
-      ctx.fill();
-
-      // Slow drifting clouds
-      const cloudTint = mixRGB(pal.hor, [255, 255, 255], 0.22);
-      for (let i = 0; i < 3; i++) {
-        const speed = 5 + i * 3.5;
-        const cx = (((wavT * speed) + i * W * 0.55) % (W + 220)) - 110;
-        const cy = horizonY * (0.26 + 0.2 * i);
-        const cw = W * (0.26 + 0.06 * i);
-        ctx.fillStyle = rgbCss(cloudTint, 0.05 * pal.light + 0.015);
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, cw, cw * 0.16, 0, 0, TAU);
-        ctx.fill();
-      }
-
-      // Horizon glow strip
-      const hg = ctx.createLinearGradient(0, horizonY - H * 0.06, 0, horizonY + H * 0.015);
-      hg.addColorStop(0, rgbCss(pal.hor, 0));
-      hg.addColorStop(1, rgbCss(mixRGB(pal.hor, [255, 255, 255], 0.18), 0.5));
-      ctx.fillStyle = hg;
-      ctx.fillRect(0, horizonY - H * 0.06, W, H * 0.075);
-
-      // Sea gradient (upper sea tint → deep, kept dark low for HUD readability)
-      let seaTop = pal.sea;
-      if (drawFighting) seaTop = mixRGB(seaTop, [6, 20, 32], 0.5);
-      const water = ctx.createLinearGradient(0, horizonY, 0, H);
-      water.addColorStop(0, rgbCss(seaTop));
-      water.addColorStop(0.5, rgbCss(mixRGB(seaTop, [4, 16, 26], 0.6)));
-      water.addColorStop(1, '#04101A');
-      ctx.fillStyle = water;
-      ctx.fillRect(0, horizonY, W, H - horizonY);
-
-      // Shimmering sun/moon reflection column on the water
-      const refA = clamp(pal.light, 0.12, 1);
-      const colTop = horizonY;
-      const colBot = horizonY + (H - horizonY) * 0.55;
-      for (let i = 0; i < 14; i++) {
-        const p = i / 14;
-        const y = colTop + p * (colBot - colTop);
-        const wdt = W * (0.03 + p * 0.10);
-        const jitter = Math.sin(wavT * 2 + i * 1.7) * (6 + p * 10);
-        const a = 0.16 * refA * (0.5 + 0.5 * Math.sin(wavT * 3 + i * 0.9)) * (1 - p);
-        ctx.fillStyle = rgbCss(mixRGB(pal.sun, [255, 255, 255], 0.2), Math.max(0, a));
-        ctx.fillRect(cel.x - wdt / 2 + jitter, y, wdt, Math.max(1.2, 2.4 * (1 - p)));
-      }
-
-      // Rolling wave crest lines near the surface
-      for (let w = 0; w < 4; w++) {
-        const baseY = horizonY + (H - horizonY) * (0.03 + w * 0.05);
-        const amp = 2 + w * 1.3;
-        const wl = W / (1.2 + w * 0.4);
-        const a = Math.max(0.03, (0.10 - w * 0.02) * (0.6 + 0.4 * pal.light));
-        ctx.strokeStyle = rgbCss(mixRGB(pal.hor, [255, 255, 255], 0.3), a);
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = 0; x <= W; x += 8) {
-          const y = baseY + Math.sin((x / wl) * TAU + wavT * (0.8 + w * 0.3)) * amp;
-          x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-
-      ctx.strokeStyle = gameData.current.lineOut >= MAX_LINE || gameData.current.tension > 85 ? '#FF3B47' : 'rgba(230,237,243,0.55)';
-      ctx.lineWidth = drawFighting ? 2 : 1.5;
-      ctx.beginPath();
-
-      const visualRodTipX = drawFighting ? (W / 2) + (gameData.current.rodX * (W * 0.22)) : W / 2;
-      ctx.moveTo(visualRodTipX, gameData.current.rodTipY);
-
-      if (drawFighting) {
-        const visualFishX = (W / 2) + (gameData.current.fishX * (W / 2 - 20));
-        ctx.lineTo(visualFishX, H * 0.4);
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(77,208,225,0.35)';
-        ctx.beginPath();
-        ctx.ellipse(visualFishX, H * 0.4, W * 0.042, W * 0.014, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        const bowX = (W / 2) + (activeCur.factor * 1.5 * (gameData.current.depth / MAX_DEPTH)) * (W / BASE_WIDTH);
-        ctx.quadraticCurveTo(bowX, H * 0.6, W / 2, H);
-        ctx.stroke();
-      }
-
-      const rodThickness = clamp(W * 0.039, 10, 20);
-      ctx.strokeStyle = '#05070A';
-      ctx.lineWidth = rodThickness;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(W + 30, H + 30);
-      ctx.lineTo(visualRodTipX, gameData.current.rodTipY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#4DD0E1';
-      ctx.beginPath();
-      ctx.arc(visualRodTipX, gameData.current.rodTipY, rodThickness * 0.3, 0, Math.PI * 2);
-      ctx.fill();
+      playSound.update({
+        on: demo === 'idle' && state !== 'COVER' && state !== 'MAP' && state !== 'SETUP',
+        mode, running,
+        depth: gameData.current.depth,
+        reeling: isInteracting.current,
+        tension: gameData.current.tension,
+      });
     };
 
     animationFrameId.current = requestAnimationFrame(render);
-    return () => { if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current); };
-  }, [triggerBite, resetDrop]);
+    return () => {
+      if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
+      playSound.dispose();
+    };
+  }, [triggerBite, resetDrop, setGameState, techniqueReader]);
+
+  useEffect(() => { loadClick(); }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (tutorialOpen || gameState === 'COVER') return;
+    const gameState = gameStateRef.current; // as of this tap, not the last render
+    if (tutorialOpen || gameState === 'COVER' || gameState === 'MAP') return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const rect = e.currentTarget.getBoundingClientRect();
     pointerX.current = e.clientX - rect.left;
@@ -1001,7 +1005,7 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
 
     if (gameState === 'READY') {
       setGameState('DROPPING');
-      if (Math.random() <= 0.05) dropBiteDepth.current = Math.floor(Math.random() * 220) + 30;
+      if (Math.random() <= 0.05) dropBiteDepth.current = place.depth * (0.1 + Math.random() * 0.73);
       return;
     }
     if (gameState === 'DROPPING' || gameState === 'BOTTOM') {
@@ -1040,17 +1044,25 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
 
   const inPlay = gameState === 'READY' || gameState === 'DROPPING' || gameState === 'BOTTOM' || gameState === 'FIGHTING' || gameState === 'FISH_ON';
   const hudVisible = inPlay || tutorialOpen;
+  const docked = gameState === 'COVER' || gameState === 'MAP' || gameState === 'SETUP';
+  const caughtTier = caughtFish && rate(caughtFish.weightKg, caughtFish);
+  const catchRibbon = caughtFish && ribbonFor(caughtFish.weightKg, catchStats);
+  const menuVisible = (docked || hub !== null) && !tutorialOpen;
   const showFightGauges = gameState === 'FIGHTING' || demoFight;
   const showHookset = gameState === 'FISH_ON' || demoMode === 'hookset';
   const hookPips = demoMode === 'hookset' ? demoHookSets : hookSets;
   const captionAtBottom = !spotRect || (spotRect.top + spotRect.height) < dims.current.h * 0.55;
 
-  const ticks = [0, 50, 100, 150, 200, 250, 300];
+  const tickStep = place.depth > 100 ? 100 : place.depth > 50 ? 20 : 10; // metres between the numbers
+  const ticks = Array.from({ length: Math.floor(place.depth / (tickStep / 2)) + 1 }, (_, i) => (i * tickStep) / 2);
   const setSpot = (key: SpotKey) => (el: HTMLDivElement | null) => { spotEls.current[key] = el; };
 
   return (
     <div
       ref={rootRef}
+      onPointerDownCapture={(e) => { if (e.button === 0 && isLiveButton(e.target)) playClick(); }}
+      onPointerUpCapture={unlockSound}
+      onClickCapture={(e) => { if (e.detail === 0 && isLiveButton(e.target)) playClick(); }} // keyboard presses
       className={
         fitScreen
           ? "fixed inset-0 z-50 flex items-stretch justify-center bg-[#05070A] text-[#E6EDF3] select-none overflow-hidden"
@@ -1061,27 +1073,60 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
       <style>{`
         .fs-label { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 9px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #7C8B9C; line-height: 1; }
         .fs-num { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", "Roboto Mono", monospace; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+        /* Readings sit straight on the scene, so they carry their own shadow to stay legible. */
+        .fs-hud .fs-label { color: #fff; }
+        .fs-hud .fs-label, .fs-hud .fs-num { text-shadow: 0 0 2px rgba(3,12,22,.95), 0 1px 5px rgba(3,12,22,.85); }
+        .fs-hud .fs-band .fs-label { text-shadow: none; }
+        .fs-btn { display: inline-flex; min-height: 48px; align-items: center; justify-content: center; gap: 9px; padding: 0 20px; border: 1px solid transparent; border-radius: 11px; font-size: 15px; font-weight: 700; line-height: 1.2; cursor: pointer; transition: background-color .18s, border-color .18s, transform .12s; }
+        .fs-btn:active { transform: scale(.975); }
+        .fs-btn:disabled { opacity: .5; cursor: default; }
+        .fs-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px #05070A, 0 0 0 4px #4DD0E1; }
+        .fs-btn-go { background: #3DDC97; color: #04120C; } .fs-btn-go:hover { background: #5BE8AC; }
+        .fs-btn-big { min-height: 58px; font-size: 18px; font-weight: 800; }
+        .fs-btn-ghost { background: rgba(13,20,27,.82); border-color: rgba(255,255,255,.18); color: #E6EDF3; } .fs-btn-ghost:hover { border-color: rgba(255,255,255,.5); }
+        .fs-btn-quiet { color: #B8C4D0; } .fs-btn-quiet:hover { background: rgba(255,255,255,.07); color: #fff; }
+        .fs-btn-light { background: #fff; color: #121212; } .fs-btn-light:hover { background: #E6EDF3; }
+        .fs-icon { position: absolute; z-index: 30; display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 11px; border: 1px solid rgba(255,255,255,.18); background: rgba(7,12,18,.8); color: #fff; transition: border-color .18s, transform .12s; }
+        .fs-icon:hover { border-color: rgba(255,255,255,.55); } .fs-icon:active { transform: scale(.95); }
+        .fs-icon:focus-visible { outline: none; box-shadow: 0 0 0 2px #4DD0E1; }
+        @keyframes fsPing { from { transform: scale(.8); opacity: .9 } to { transform: scale(2.1); opacity: 0 } }
+        .fs-ping { animation: fsPing 1.8s ease-out infinite; }
+        @keyframes fsSheet { from { transform: translateY(40px); opacity: 0 } to { transform: none; opacity: 1 } }
+        .fs-sheet { animation: fsSheet .26s cubic-bezier(.16,1,.3,1) both; }
+
         @keyframes fsBlink { 0%, 100% { opacity: 1 } 50% { opacity: .38 } }
         .fs-blink { animation: fsBlink 1.1s steps(2, end) infinite; }
 
         @keyframes fsUp { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
         .fs-up { animation: fsUp .8s cubic-bezier(.16,1,.3,1) both; }
-        @keyframes fsSonar { 0% { transform: scale(.28); opacity: .5 } 70% { opacity: .12 } 100% { transform: scale(1.75); opacity: 0 } }
-        .fs-sonar { animation: fsSonar 4.2s ease-out infinite; }
         @keyframes fsBubbleUp { 0% { transform: translateY(0) scale(.6); opacity: 0 } 12% { opacity: .55 } 85% { opacity: .2 } 100% { transform: translateY(-460px) scale(1.15); opacity: 0 } }
         .fs-bubble { animation-name: fsBubbleUp; animation-timing-function: linear; animation-iteration-count: infinite; }
-        @keyframes fsJigBob { 0%, 100% { transform: translate(-50%, -50%) translateY(-10px) rotate(-6deg) } 50% { transform: translate(-50%, -50%) translateY(12px) rotate(5deg) } }
-        .fs-jig { animation: fsJigBob 4.6s ease-in-out infinite; }
-        @keyframes fsSweep { 0% { transform: translateY(-30%); opacity: 0 } 25% { opacity: .5 } 75% { opacity: .5 } 100% { transform: translateY(560%); opacity: 0 } }
-        .fs-sweep { animation: fsSweep 7s cubic-bezier(.4,0,.6,1) infinite; }
-        @keyframes fsDrift { from { transform: translateX(0) } to { transform: translateX(-50%) } }
-        .fs-drift { display: flex; width: max-content; animation: fsDrift 26s linear infinite; }
+        /* Holds the result panel back until the fish has jumped, or the line has parted. */
+        @keyframes fsAfter { from { opacity: 0; visibility: hidden } to { opacity: 1; visibility: visible } }
+        .fs-after { animation: fsAfter .45s ease-out 1.15s both; }
         @keyframes fsPulseSoft { 0%, 100% { opacity: .45 } 50% { opacity: 1 } }
         .fs-pulse { animation: fsPulseSoft 2.4s ease-in-out infinite; }
 
+        /* The screens between drops: the whole window on a phone, docked to its left side on a computer. */
+        .fs-panel { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; padding-inline: 20px; background: linear-gradient(180deg, rgba(5,16,26,.86), rgba(4,8,13,.95) 40%); scrollbar-width: thin; scrollbar-color: #31414F transparent; }
+        .fs-icon-top { top: max(.75rem, env(safe-area-inset-top)); }
+        .fs-icon-second { right: 64px; }
+        .fs-cover-text { padding-bottom: calc(63px + 1.5rem + env(safe-area-inset-bottom)); }
+        .fs-cover-shade { background: linear-gradient(180deg, rgba(4,9,15,0) 30%, rgba(4,9,15,0.78) 56%, rgba(4,9,15,0.96) 100%); }
+        @media (min-width: 1024px) and (min-aspect-ratio: 11/10) and (pointer: fine) {
+          .fs-label { font-size: 11px; letter-spacing: .16em; }
+          .fs-panel { right: auto; width: 460px; padding-inline: 32px; border-right: 1px solid #1C2733; }
+          .fs-icon-top { top: 20px; }
+          .fs-icon-second { right: 76px; }
+          .fs-cover-text { padding-top: 76px; padding-bottom: 24px; }
+          .fs-cover-shade { background: linear-gradient(90deg, rgba(4,9,15,.94) 0%, rgba(4,9,15,.8) 30%, rgba(4,9,15,0) 62%); }
+        }
+
         @media (prefers-reduced-motion: reduce) {
-          .fs-blink, .fs-sonar, .fs-bubble, .fs-jig, .fs-sweep, .fs-drift, .fs-pulse { animation: none }
-          .fs-up { animation-duration: .01ms }
+          .fs-blink, .fs-bubble, .fs-pulse, .fs-ping { animation: none }
+          .fs-up, .fs-sheet { animation-duration: .01ms }
+          .fs-btn, .fs-icon { transition: none }
+          .fs-after { animation-delay: 0s; animation-duration: .01ms }
         }
       `}</style>
 
@@ -1089,48 +1134,47 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         ref={frameRef}
         className={
           fitScreen
-            ? "relative h-full w-full overflow-hidden bg-[#05070A] border-x border-[#1C2733]"
-            : "relative w-[min(560px,calc(100vw-1.5rem))] h-[min(775px,calc(100dvh-4.5rem))] overflow-hidden bg-[#05070A] rounded-[22px] border border-[#1C2733] shadow-[0_20px_60px_rgba(0,0,0,0.55)]"
+            ? "relative h-full w-full max-w-[600px] desk:max-w-none overflow-hidden bg-[#05070A] border-x border-[#1C2733] desk:border-x-0"
+            : "relative w-[min(560px,calc(100vw-1.5rem))] h-[min(775px,calc(100dvh-4.5rem))] desk:w-[min(1360px,calc(100vw-4rem))] desk:h-[min(820px,calc(100dvh-8.5rem))] overflow-hidden bg-[#05070A] rounded-[22px] border border-[#1C2733] shadow-[0_20px_60px_rgba(0,0,0,0.55)]"
         }
-        style={fitScreen ? { maxWidth: FIT_MAX_WIDTH } : undefined}
       >
         {hudVisible && (
           <div className="absolute inset-0 z-10 pointer-events-none">
-            <div className="absolute inset-x-0 top-0 bg-[#0D141B]/94 backdrop-blur-md border-b border-[#1C2733]" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-              <div className="h-[3px] w-full bg-[#111A22]">
+            <div className="fs-hud absolute inset-x-0 top-0" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+              <div className="h-[3px] w-full">
                 <div ref={spoolBarRef} className="h-full w-0 bg-[#3DDC97] transition-[width] duration-75" />
               </div>
 
-              <div className="flex items-center justify-between px-3 py-2">
+              <div className="flex items-center justify-between px-3 py-2 desk:px-6 desk:py-4">
                 <div ref={setSpot('line')} className="flex items-baseline gap-2">
                   <span className="fs-label">{t('hud.line')}</span>
-                  <span className="fs-num text-[15px] font-semibold text-[#E6EDF3]">
+                  <span className="fs-num text-[15px] desk:text-[22px] font-semibold text-[#E6EDF3]">
                     <span ref={spoolTextRef}>0</span>
-                    <span className="text-[#4A5A69]"> / {MAX_LINE} m</span>
+                    <span className="text-white/80"> / {MAX_LINE} m</span>
                   </span>
                 </div>
 
                 {gameState === 'FIGHTING' && encounter ? (
                   <div className="flex items-center gap-2">
-                    <span className="w-[5px] h-[5px] rounded-full bg-[#FF3B47] fs-blink" />
-                    <span className="fs-label !text-[#FF3B47]">{t('hud.unknownTarget')}</span>
+                    <span className="w-[7px] h-[7px] rounded-full bg-[#FF3B47] fs-blink" />
+                    <span className="fs-label">{t('hud.unknownTarget')}</span>
                   </div>
                 ) : (
                   <div ref={setSpot('tide')} className="flex items-center gap-2">
-                    <span className="fs-num text-[11px] text-[#4A5A69]">{localTime}</span>
+                    <span className="fs-num text-[11px] desk:text-[15px] text-white/90">{localTime}</span>
                     <span className="w-[5px] h-[5px] rounded-full" style={{ backgroundColor: activeCurrent.hex }} />
-                    <span className="fs-label" style={{ color: activeCurrent.hex }}>{tideShort(lang, activeCurrent)}</span>
+                    <span className="fs-label">{tideShort(lang, activeCurrent)}</span>
                   </div>
                 )}
               </div>
 
               {showFightGauges && (
-                <div ref={setSpot('tension')} className="px-3 pb-2.5">
+                <div ref={setSpot('tension')} className="px-3 pb-2.5 desk:mx-auto desk:-mt-9 desk:w-[600px] desk:px-0">
                   <div className="flex items-baseline justify-between mb-1.5">
                     <span className="fs-label">{t('hud.dragLoad')}</span>
                     <span ref={tensionTextRef} className="fs-num text-[13px] font-semibold text-[#E6EDF3]">0%</span>
                   </div>
-                  <div className="relative h-[14px] bg-[#0A1017] overflow-hidden">
+                  <div className="relative h-[14px] bg-[#0A1017]/80 overflow-hidden">
                     <div ref={tensionBarRef} className="h-full w-0 bg-[#3DDC97]" />
                     <div className="absolute inset-0" style={{ backgroundImage: 'repeating-linear-gradient(90deg, rgba(0,0,0,0) 0 5px, #0D141B 5px 7px)' }} />
                     <div className="absolute inset-y-0 right-0 w-[15%] border-l border-[#FF3B47]/70 bg-[#FF3B47]/10" />
@@ -1139,44 +1183,44 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
               )}
 
               {showFightGauges && (
-                <div ref={setSpot('align')} className="px-3 pb-2.5">
+                <div ref={setSpot('align')} className="px-3 pb-2.5 desk:mx-auto desk:w-[600px] desk:px-0">
                   <div className="flex items-baseline justify-between mb-1.5">
                     <span className="fs-label">{t('hud.rodFish')}</span>
-                    <span ref={alignTextRef} className="fs-label" style={{ color: '#3DDC97' }}>{t('align.on')}</span>
+                    <span ref={alignTextRef} className="fs-label bg-[#0A1017]/80 px-1.5 py-[3px]" style={{ color: '#3DDC97' }}>{t('align.on')}</span>
                   </div>
-                  <div className="relative h-[22px] bg-[#0A1017] border border-[#1C2733] overflow-hidden">
+                  <div className="relative h-[22px] bg-[#0A1017]/80 border border-white/25 overflow-hidden">
                     <div className="absolute left-1/2 inset-y-0 w-px bg-[#1C2733]" />
                     <div ref={alignGapRef} className="absolute inset-y-0 bg-[#FF3B47]/18" style={{ left: '50%', width: '0%' }} />
-                    <div ref={alignFishRef} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2" style={{ left: '50%' }}>
-                      <div className="w-[18px] h-[6px] rounded-full bg-[#4DD0E1]" />
+                    <div ref={alignFishRef} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2" style={{ left: '50%', width: `${ALIGN_ZONE * 100}%` }}>
+                      <div className="w-full h-[10px] rounded-full bg-[#4DD0E1]" />
                     </div>
                     <div ref={alignRodRef} className="absolute top-0 bottom-0 -translate-x-1/2 w-[2px] bg-[#E6EDF3]" style={{ left: '50%' }} />
                   </div>
                 </div>
               )}
 
-              <div ref={(el) => { runBandRef.current = el; spotEls.current.run = el; }} className="flex items-center justify-between px-3 py-[7px] bg-[#FFB020] opacity-0 transition-opacity duration-150">
+              <div ref={(el) => { runBandRef.current = el; spotEls.current.run = el; }} className="fs-band flex items-center justify-between px-3 py-[7px] desk:mx-auto desk:w-[600px] bg-[#FFB020] opacity-0 transition-opacity duration-150">
                 <span className="fs-label !text-[#0D141B] fs-blink">&#9666;&#9666; {t('hud.fishRunning')}</span>
                 <span className="fs-label !text-[#0D141B]/70">{t('hud.letGo')}</span>
               </div>
             </div>
 
-            <div ref={setSpot('depth')} className="absolute left-3 top-[36%] bottom-[13%] w-[52px]">
+            <div ref={setSpot('depth')} className="absolute left-3 top-[36%] bottom-[13%] w-[52px] desk:left-6 desk:top-[20%] desk:bottom-[8%] desk:w-[96px]">
               <div className="relative h-full">
-                <div className="absolute left-0 inset-y-0 w-px bg-[#1C2733]" />
+                <div className="absolute left-0 inset-y-0 w-px bg-white/35" />
                 {ticks.map((d) => (
-                  <div key={d} className="absolute left-0 -translate-y-1/2 flex items-center gap-1.5" style={{ top: `${(d / MAX_DEPTH) * 100}%` }}>
-                    <div className={d % 100 === 0 ? "w-[10px] h-px bg-[#31414F]" : "w-[5px] h-px bg-[#1C2733]"} />
-                    {d % 100 === 0 && <span className="fs-num text-[8px] text-[#4A5A69]">{d}</span>}
+                  <div key={d} className="absolute left-0 -translate-y-1/2 flex items-center gap-1.5" style={{ top: `${(d / place.depth) * 100}%` }}>
+                    <div className={d % tickStep === 0 ? "w-[10px] h-px bg-white/60" : "w-[5px] h-px bg-white/35"} />
+                    {d % tickStep === 0 && <span className="fs-num text-[10px] desk:text-[12px] text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,.8)]">{d}</span>}
                   </div>
                 ))}
                 <div ref={depthMarkerRef} className="absolute left-0 -translate-y-1/2 flex items-center gap-1.5" style={{ top: '0%' }}>
                   <div className="w-[14px] h-px bg-[#4DD0E1]" />
                   <div className="w-0 h-0 border-y-[4px] border-y-transparent border-l-[6px] border-l-[#4DD0E1]" />
-                  <span className="fs-num text-[19px] font-bold text-[#4DD0E1] leading-none drop-shadow-[0_0_10px_rgba(77,208,225,0.45)]">
+                  <span className="fs-num text-[19px] desk:text-[30px] font-bold text-white leading-none [text-shadow:0_1px_4px_rgba(0,0,0,.75)]">
                     <span ref={depthTextRef}>0.0</span>
                   </span>
-                  <span className="fs-label !text-[#4DD0E1]/60 self-end pb-[2px]">m</span>
+                  <span className="fs-label !text-white/80 self-end pb-[2px]">m</span>
                 </div>
               </div>
             </div>
@@ -1188,8 +1232,17 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
               </div>
             </div>
 
+            {technique && !tutorialOpen && (gameState === 'DROPPING' || gameState === 'BOTTOM') && (
+              <div role="status" className="absolute inset-x-0 top-[calc(env(safe-area-inset-top)+44px)] flex justify-center desk:top-[18px]">
+                <p className="flex items-baseline gap-2 rounded-full bg-[#0A1017]/80 px-3.5 py-1.5">
+                  <span className="text-[14px] font-bold text-white">{technique.name[lang]}</span>
+                  <SuitsTag suits={technique.suits} lang={lang} />
+                </p>
+              </div>
+            )}
+
             {showHookset && (
-              <div ref={setSpot('hookset')} className="absolute inset-x-0 top-[40%] flex flex-col items-center">
+              <div ref={setSpot('hookset')} className="absolute inset-x-0 top-[40%] flex flex-col items-center desk:top-[16%]">
                 <div className="bg-[#0D141B]/95 border border-[#3DDC97]/40 px-5 py-4 flex flex-col items-center gap-3 shadow-[0_0_40px_rgba(61,220,151,0.15)]">
                   <span className="fs-label !text-[#3DDC97] fs-blink">{t('hud.fishOn')}</span>
                   <div className="flex gap-2.5">
@@ -1207,13 +1260,13 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
 
             {gameState === 'READY' && !tutorialOpen && (
               <div className="absolute inset-x-0 bottom-[14%] flex flex-col items-center gap-5">
-                <span className="fs-label fs-blink !text-[#E6EDF3]">{t('ready.tapWater')}</span>
+                <span className="fs-pulse text-[17px] font-bold text-white [text-shadow:0_1px_8px_rgba(3,12,22,.9)]">{t('ready.tapWater')}</span>
                 <div className="flex items-center gap-2 pointer-events-auto">
-                  <button className="min-h-[46px] px-5 bg-[#0D141B] border border-[#1C2733] text-[#7C8B9C] hover:text-[#E6EDF3] active:scale-95 transition" onPointerDown={(e) => { e.stopPropagation(); resetDrop(); }}>
-                    <span className="fs-label">{t('ready.changeJig')}</span>
+                  <button type="button" className="fs-btn fs-btn-ghost" onPointerDown={(e) => { e.stopPropagation(); resetDrop(); }} onClick={(e) => { if (e.detail === 0) resetDrop(); }}>
+                    {t('ready.changeJig')}
                   </button>
-                  <button className="min-h-[46px] px-5 bg-[#0D141B] border border-[#1C2733] text-[#FFB020] active:scale-95 transition" onPointerDown={(e) => { e.stopPropagation(); openTutorial(); }}>
-                    <span className="fs-label !text-[#FFB020]">{t('howToPlay')}</span>
+                  <button type="button" className="fs-btn fs-btn-ghost" onPointerDown={(e) => { e.stopPropagation(); openTutorial(); }} onClick={(e) => { if (e.detail === 0) openTutorial(); }}>
+                    {t('howToPlay')}
                   </button>
                 </div>
               </div>
@@ -1226,17 +1279,17 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
             {/* The tutorial's Retrieve step shows it too, inert, so the highlight has
                 something to frame without resetting the game mid-tutorial. */}
             {(((gameState === 'DROPPING' || gameState === 'BOTTOM') && !tutorialOpen) || (tutorialOpen && step.spot === 'retrieve')) && (
-              <div ref={setSpot('retrieve')} className={`absolute right-4 bottom-[5%] ${tutorialOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}>
+              <div ref={setSpot('retrieve')} className={`absolute right-4 bottom-[5%] desk:right-6 ${tutorialOpen ? 'pointer-events-none' : 'pointer-events-auto'}`}>
                 <button
                   type="button"
                   aria-label={t('retrieve.aria')}
                   tabIndex={tutorialOpen ? -1 : undefined}
                   aria-hidden={tutorialOpen || undefined}
-                  className="min-h-[46px] px-5 bg-[#0D141B] border border-[#1C2733] text-[#E6EDF3] hover:border-[#4A5A69] active:scale-95 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4DD0E1]"
+                  className="fs-btn fs-btn-ghost"
                   onPointerDown={(e) => { e.stopPropagation(); if (!tutorialOpen) resetDrop(); }}
                   onClick={() => { if (!tutorialOpen) resetDrop(); }}
                 >
-                  <span className="fs-label !text-[#E6EDF3]">&#8593; {t('retrieve.label')}</span>
+                  <span aria-hidden="true">&#8593;</span> {t('retrieve.label')}
                 </button>
               </div>
             )}
@@ -1244,13 +1297,10 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
         )}
 
         {/* --- ANIMATED COVER / ATTRACT SCREEN --- */}
-        {gameState === 'COVER' && (
+        {gameState === 'COVER' && !hub && (
           <div className="absolute inset-0 z-20 overflow-hidden">
-            <div className="absolute inset-0" style={{ background: 'radial-gradient(125% 85% at 50% -5%, #0E5A80 0%, #08283C 42%, #04090F 100%)' }} />
-
-            <div className="absolute inset-x-0 top-[15%] h-px bg-gradient-to-r from-transparent via-[#4DD0E1]/40 to-transparent" />
-
-            <div className="fs-sweep absolute inset-x-0 top-0 h-[110px]" style={{ background: 'linear-gradient(180deg, transparent, rgba(77,208,225,0.10), transparent)' }} />
+            {/* The live scene plays behind; this only darkens it under the title and buttons. */}
+            <div className="fs-cover-shade absolute inset-0" />
 
             <div className="absolute inset-0">
               {COVER_BUBBLES.map((b, i) => (
@@ -1262,140 +1312,186 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
               ))}
             </div>
 
-            <div className="absolute left-1/2 top-[32%] h-[230px] w-[230px] -translate-x-1/2 -translate-y-1/2">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="fs-sonar absolute inset-0 rounded-full border border-[#4DD0E1]/30" style={{ animationDelay: `${i * 1.4}s` }} />
-              ))}
-              <div className="fs-jig absolute left-1/2 top-1/2">
-                <div className="mx-auto h-[46px] w-px bg-gradient-to-b from-transparent to-[#4DD0E1]/70" />
-                <div className="mx-auto h-[30px] w-[9px] rounded-full bg-gradient-to-b from-[#E6EDF3] to-[#4DD0E1] shadow-[0_0_22px_rgba(77,208,225,0.8)]" />
-                <div className="mx-auto mt-[2px] h-[9px] w-[9px] rotate-45 border-b border-r border-[#E6EDF3]/70" />
-              </div>
-            </div>
-
-            <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-6" style={{ paddingBottom: 'max(1.75rem, env(safe-area-inset-bottom))' }}>
-              <span className="fs-up fs-label !text-[#4DD0E1] mb-3" style={{ animationDelay: '.05s' }}>{t('cover.presents')}</span>
-
-              <h2 className="fs-up text-center text-[40px] font-black uppercase leading-[0.86] tracking-[-0.02em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.8)]" style={{ animationDelay: '.18s' }}>
+            <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-6 fs-cover-text desk:right-auto desk:top-0 desk:w-[min(560px,50%)] desk:items-start desk:justify-center desk:pl-16 desk:pr-0">
+              <h2 className="fs-up text-center text-[clamp(44px,8.5dvh,60px)] desk:text-left desk:text-[clamp(48px,9.5dvh,84px)] font-black uppercase leading-[0.86] tracking-[-0.02em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.8)]" style={{ animationDelay: '.18s' }}>
                 Jigging<br />Master
               </h2>
 
-              <p className="fs-up mt-3 text-center text-[18px] font-semibold uppercase leading-relaxed tracking-[0.24em] text-[#B8C4D0]" style={{ animationDelay: '.32s' }}>
+              <p className="fs-up mt-4 text-center text-[18px] font-medium leading-snug text-[#D3DDE6] desk:mt-6 desk:text-left desk:text-[22px]" style={{ animationDelay: '.32s' }}>
                 {t('cover.line1')}<br />{t('cover.line2')}
               </p>
 
-              <div
-                className="fs-up mt-5 w-full overflow-hidden border-y border-[#1C2733]/80 py-2"
-                style={{ animationDelay: '.46s', maskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)', WebkitMaskImage: 'linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent)' }}
-              >
-                <div className="fs-drift">
-                  {[...COVER_MARQUEE, ...COVER_MARQUEE].map((n, i) => (
-                    <span key={i} className="fs-label whitespace-nowrap px-4 !text-[#4A5A69]">{n}</span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="fs-up mt-5 flex w-full max-w-[320px] flex-col gap-2" style={{ animationDelay: '.6s' }}>
-                <button onClick={leaveCover} className="min-h-[54px] w-full bg-[#3DDC97] text-[#05070A] transition-transform active:scale-[0.98]">
-                  <span className="fs-label !text-[11px] !text-[#05070A]">{t('cover.start')}</span>
+              <div className="fs-up mt-6 flex w-full max-w-[340px] flex-col gap-2.5 desk:mt-9 desk:max-w-[460px] desk:flex-row" style={{ animationDelay: '.46s' }}>
+                <button type="button" onClick={leaveCover} className="fs-btn fs-btn-go fs-btn-big desk:flex-1">
+                  {t('cover.start')}<ArrowRight aria-hidden="true" className="h-5 w-5" />
                 </button>
-                <div className="flex gap-2">
-                  <button onClick={coverToTutorial} className="min-h-[44px] flex-1 border border-[#1C2733] bg-[#0D141B]/80 text-[#FFB020] transition active:scale-95">
-                    <span className="fs-label !text-[#FFB020]">{t('howToPlay')}</span>
-                  </button>
-                  <button onClick={toggleFitScreen} className="min-h-[44px] flex-1 border border-[#1C2733] bg-[#0D141B]/80 transition active:scale-95">
-                    <span className="fs-label">{fitScreen ? t('fit.exit') : t('fit.enter')}</span>
-                  </button>
-                </div>
+                <button type="button" onClick={coverToTutorial} className="fs-btn fs-btn-ghost desk:!min-h-[58px]">
+                  <CircleHelp aria-hidden="true" className="h-[18px] w-[18px]" />{t('howToPlay')}
+                </button>
               </div>
 
-              <span className="fs-pulse fs-label mt-4 !text-[8px] !text-[#31414F]">{t('cover.tagline')}</span>
+              <p className="fs-up mt-5 text-center text-[13px] text-[#B8C4D0] desk:text-left desk:text-[14px]" style={{ animationDelay: '.6s' }}>{t('cover.tagline')}</p>
             </div>
           </div>
         )}
 
-        {gameState === 'SETUP' && !tutorialOpen && (
-          <div className="absolute inset-0 bg-[#05070A]/96 backdrop-blur-md z-20 flex flex-col justify-center px-6 overflow-y-auto" style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}>
-            <div className="w-full max-w-[320px] mx-auto relative">
-              <span className="fs-label !text-[#FFB020]">{t('setup.title')}</span>
-              <h2 className="fs-num text-[26px] font-bold text-[#E6EDF3] leading-none mt-2 mb-1">{localTime}</h2>
-              <p className="text-[12.5px] text-[#7C8B9C] mb-5">{moonLabel(lang, moonPhase)} &middot; {tideName(lang, activeCurrent)}</p>
+        <CoverMusic
+          active={docked}
+          showButton={docked && !tutorialOpen}
+          frameRef={frameRef}
+        />
 
-              <div className="flex items-center justify-between border-y border-[#1C2733] py-2.5 mb-5">
-                <span className="fs-label">{t('setup.current')}</span>
-                <div className="flex items-center gap-2">
-                  <span className="w-[5px] h-[5px] rounded-full" style={{ backgroundColor: activeCurrent.hex }} />
-                  <span className="fs-num text-[12.5px]" style={{ color: activeCurrent.hex }}>{t('setup.tideLabel', { tide: tideShort(lang, activeCurrent) })}</span>
+        {menuVisible && (
+          <GameNav active={hub ?? (gameState === 'COVER' ? 'home' : null)} avatarUrl={profile?.avatarUrl} onHome={backToCover} onOpen={openHub} />
+        )}
+
+        {/* Next to the sound button: full screen, or close while the menu's pages are open. */}
+        {menuVisible && (
+          <button
+            type="button"
+            onClick={hub ? closeHub : toggleFitScreen}
+            aria-label={hub ? t('nav.close') : fitScreen ? t('fit.exit') : t('fit.enter')}
+            title={hub ? t('nav.close') : fitScreen ? t('fit.exit') : t('fit.enter')}
+            className={`fs-icon fs-icon-top ${docked ? 'fs-icon-second' : 'right-3 desk:right-6'}`}
+          >
+            {hub ? <X aria-hidden="true" className="h-5 w-5" /> : fitScreen ? <Minimize aria-hidden="true" className="h-[18px] w-[18px]" /> : <Maximize aria-hidden="true" className="h-[18px] w-[18px]" />}
+          </button>
+        )}
+
+        {hub && (
+          <GameHub
+            tab={hub}
+            account={account}
+            species={FISH_SPECIES}
+            editing={editingProfile}
+            onEditing={setEditingProfile}
+            onClose={closeHub}
+            onOpen={openHub}
+          />
+        )}
+
+        {gameState === 'MAP' && !hub && <GameMap place={place} onChoose={choosePlace} onGo={() => setGameState('SETUP')} />}
+
+        {gameState === 'SETUP' && !hub && !tutorialOpen && (
+          <div className="fs-panel z-20 pt-[calc(64px+env(safe-area-inset-top))] pb-[calc(63px+1rem+env(safe-area-inset-bottom))] desk:pt-[84px] desk:pb-6">
+            <div className="mx-auto my-auto w-full max-w-[380px]">
+              <div className="flex items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[14px] text-[#B8C4D0]">{place.area[lang]}</p>
+                  <h2 className="text-[26px] font-extrabold leading-tight tracking-tight text-white">{place.name[lang]}</h2>
+                </div>
+                <button type="button" onClick={() => setGameState('MAP')} className="fs-btn fs-btn-ghost shrink-0 !min-h-[44px] !px-3.5"><MapPin aria-hidden="true" className="h-[17px] w-[17px]" />{t('setup.changePlace')}</button>
+              </div>
+
+              <div className="mt-3 flex items-center justify-between gap-4 rounded-[14px] border border-[#1C2733] bg-[#0D141B] px-4 py-2.5 desk:mt-4 desk:py-3">
+                <div className="min-w-0">
+                  <p className="text-[15px] font-bold text-white">{tideName(lang, activeCurrent)}</p>
+                  <p className="mt-0.5 text-[13px] text-[#9AA9B8]"><span className="fs-num">{localTime}</span> &middot; {moonLabel(lang, moonPhase)}</p>
+                </div>
+                {/* Current strength: one, two or three bars. */}
+                <div aria-hidden="true" className="flex h-[26px] items-end gap-1">
+                  {CURRENTS.map((c, i) => (
+                    <span key={c.short} className="w-[7px] rounded-full" style={{ height: 10 + i * 8, backgroundColor: i <= CURRENTS.findIndex((x) => x.short === activeCurrent.short) ? activeCurrent.hex : '#263542' }} />
+                  ))}
                 </div>
               </div>
 
-              <span className="fs-label">{t('setup.jigWeight')}</span>
-              <p className="text-[11.5px] text-[#4A5A69] leading-relaxed mt-2 mb-3">{t('setup.jigHelp')}</p>
-              <div className="grid grid-cols-2 gap-px bg-[#1C2733] border border-[#1C2733] mb-5">
-                {JIGS.map((jig) => {
-                  const on = selectedJig.weight === jig.weight;
+              <div className="mt-4 flex items-baseline justify-between gap-3 desk:mt-3">
+                <h3 id="jig-style-label" className="text-[15px] font-bold text-white">{t('setup.jigStyle')}</h3>
+                <SuitsTag suits={jigStyle.suits} lang={lang} />
+              </div>
+              <p aria-live="polite" className="mb-2.5 mt-1 text-[13px] leading-relaxed text-[#9AA9B8]">{jigStyle.about[lang]}</p>
+              <div role="group" aria-labelledby="jig-style-label" className="grid grid-cols-5 gap-1.5">
+                {JIG_STYLES.map((style) => {
+                  const on = jigStyle.id === style.id;
                   return (
-                    <button key={jig.weight} onClick={() => setSelectedJig(jig)} className={`min-h-[60px] flex flex-col items-start justify-center px-4 transition-colors ${on ? 'bg-[#FFB020] text-[#05070A]' : 'bg-[#0D141B] text-[#7C8B9C] hover:bg-[#121B24]'}`}>
-                      <span className="fs-num text-[18px] font-bold leading-none">{jig.weight}g</span>
-                      <span className={`fs-num text-[10px] mt-1.5 ${on ? 'text-[#05070A]/70' : 'text-[#4A5A69]'}`}>{jig.label}</span>
+                    <button
+                      key={style.id}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setJigStyle(style)}
+                      className={`flex flex-col items-center rounded-[12px] border pb-2 pt-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4DD0E1] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05070A] ${on ? 'border-[#4DD0E1] bg-[#4DD0E1]/12' : 'border-[#1C2733] bg-[#0D141B] hover:border-[#4A5A69]'}`}
+                    >
+                      <span aria-hidden="true" className="flex w-full justify-center"><JigFallIcon style={style} on={on} /></span>
+                      <span className={`mt-1.5 whitespace-nowrap text-[12px] font-bold leading-none ${on ? 'text-white' : 'text-[#B8C4D0]'}`}>{style.name[lang]}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <button onClick={() => setGameState('READY')} className="w-full min-h-[52px] bg-[#3DDC97] text-[#05070A] active:scale-[0.98] transition-transform">
-                <span className="fs-label !text-[#05070A] !text-[11px]">{t('setup.board')}</span>
-              </button>
-
-              <div className="flex gap-2 mt-2.5">
-                <button onClick={openTutorial} className="flex-1 min-h-[44px] bg-[#0D141B] border border-[#1C2733] text-[#FFB020] active:scale-95 transition">
-                  <span className="fs-label !text-[#FFB020]">{t('howToPlay')}</span>
-                </button>
-                <button onClick={toggleFitScreen} className="flex-1 min-h-[44px] bg-[#0D141B] border border-[#1C2733] active:scale-95 transition">
-                  <span className="fs-label">{fitScreen ? t('fit.exit') : t('fit.enter')}</span>
-                </button>
+              <h3 id="jig-label" className="mt-4 desk:mt-3 text-[15px] font-bold text-white">{t('setup.jigWeight')}</h3>
+              <p className="mb-3 mt-1 text-[13px] leading-relaxed text-[#9AA9B8]">{t('setup.jigHelp')}</p>
+              <div role="group" aria-labelledby="jig-label" className="mb-4 grid grid-cols-4 gap-2 desk:mb-3">
+                {JIGS.map((jig, i) => {
+                  const on = selectedJig.weight === jig.weight;
+                  return (
+                    <button
+                      key={jig.weight}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setSelectedJig(jig)}
+                      className={`flex flex-col items-center rounded-[14px] border pb-2.5 pt-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4DD0E1] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05070A] ${on ? 'border-[#4DD0E1] bg-[#4DD0E1]/12' : 'border-[#1C2733] bg-[#0D141B] hover:border-[#4A5A69]'}`}
+                    >
+                      <span aria-hidden="true" className="mb-2 hidden h-[48px] items-center desk:flex"><JigIcon style={jigStyle} size={22 + i * 5} /></span>
+                      <span className="fs-num text-[16px] font-bold leading-none text-white">{jig.weight}g</span>
+                      <span className={`fs-num mt-1.5 text-[12px] leading-none ${on ? 'text-[#4DD0E1]' : 'text-[#9AA9B8]'}`}>{jig.label}</span>
+                    </button>
+                  );
+                })}
               </div>
+
+              <button type="button" onClick={() => setGameState('READY')} className="fs-btn fs-btn-go fs-btn-big w-full">{t('setup.board')}<ArrowRight aria-hidden="true" className="h-5 w-5" /></button>
+              <button type="button" onClick={openTutorial} className="fs-btn fs-btn-quiet mt-1.5 w-full"><CircleHelp aria-hidden="true" className="h-[18px] w-[18px]" />{t('howToPlay')}</button>
             </div>
           </div>
         )}
 
         {gameState === 'CAUGHT' && caughtFish && (
-          <div className="absolute inset-0 bg-[#05070A]/97 backdrop-blur-md z-20 flex flex-col justify-center px-6 overflow-y-auto" style={{ paddingTop: 'max(1.25rem, env(safe-area-inset-top))', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}>
-            <div className="w-full max-w-[320px] mx-auto">
-              <span className="fs-label !text-[#3DDC97]">{t('result.landed')}</span>
-              <h3 className="text-[27px] font-bold leading-[1.05] mt-2" style={{ color: accentOf(caughtFish) }}>{caughtFish.name}</h3>
-              <p className="text-[12.5px] text-[#7C8B9C] mb-5">{archetypeLabel(lang, caughtFish.archetype)}</p>
+          <div inert={hub !== null} className="fs-after fs-panel z-20 py-[max(1.25rem,env(safe-area-inset-top))]">
+            <div className="mx-auto my-auto w-full max-w-[380px]">
+              <p className="flex items-center gap-2 text-[14px] font-bold text-[#3DDC97]">
+                {t('result.landed')}
+                {catchRibbon && <span className="rounded-full bg-[#FFC21A] px-2.5 py-1 text-[12px] leading-none text-[#121212]">{t(catchRibbon === 'record' ? 'card.newRecord' : catchRibbon === 'pb' ? 'card.pb' : 'card.first')}</span>}
+              </p>
+              <h3 className="mt-1.5 text-[30px] font-extrabold leading-[1.05] tracking-tight text-white">{caughtFish.name}</h3>
+              <div className="mb-4 mt-2.5 flex items-center gap-2.5">
+                <span aria-hidden="true" className="flex gap-0.5">
+                  {TIERS.map((x) => <Star key={x.id} className="h-[18px] w-[18px] fill-current" style={{ color: x.stars <= caughtTier!.stars ? TIER_COLORS[caughtTier!.id].light : '#33434F' }} />)}
+                </span>
+                <span className="text-[14px] font-bold" style={{ color: TIER_COLORS[caughtTier!.id].light }}>{t(`tier.${caughtTier!.id}`)}</span>
+                <span className="text-[13px] text-[#9AA9B8]">{archetypeLabel(lang, caughtFish.archetype)}</span>
+              </div>
 
-              <div className="grid grid-cols-2 gap-px bg-[#1C2733] border border-[#1C2733] mb-5">
-                <div className="bg-[#0D141B] px-4 py-3">
-                  <span className="fs-label">{t('result.weight')}</span>
-                  <p className="fs-num text-[20px] font-bold text-[#E6EDF3] mt-1.5">{kg3(caughtFish.weightKg)}<span className="text-[12px] text-[#4A5A69]"> kg</span></p>
+              <div className="mb-4 grid grid-cols-[1.35fr_1fr] rounded-[14px] border border-[#1C2733] bg-[#0D141B]">
+                <div className="px-4 py-3">
+                  <p className="text-[13px] text-[#9AA9B8]">{t('result.weight')}</p>
+                  <p className="fs-num mt-0.5 text-[28px] font-bold leading-tight text-white">{kg3(caughtFish.weightKg)}<span className="text-[14px] text-[#9AA9B8]"> kg</span></p>
                 </div>
-                <div className="bg-[#0D141B] px-4 py-3">
-                  <span className="fs-label">{t('result.hookedAt')}</span>
-                  <p className="fs-num text-[20px] font-bold text-[#4DD0E1] mt-1.5">{caughtFish.hookDepth.toFixed(0)}<span className="text-[12px] text-[#4A5A69]"> m</span></p>
+                <div className="border-l border-[#1C2733] px-4 py-3">
+                  <p className="text-[13px] text-[#9AA9B8]">{t('result.hookedAt')}</p>
+                  <p className="fs-num mt-0.5 text-[28px] font-bold leading-tight text-white">{caughtFish.hookDepth.toFixed(0)}<span className="text-[14px] text-[#9AA9B8]"> m</span></p>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 mb-5">
+              <div className="mb-4 flex flex-col gap-2.5">
                 <StatRow label="Power" value={caughtFish.pullStr / 0.09} color={accentOf(caughtFish)} />
                 <StatRow label="Agility" value={caughtFish.erratic / 0.18} color={accentOf(caughtFish)} />
                 <StatRow label="Aggression" value={caughtFish.aggression} color={accentOf(caughtFish)} />
                 <StatRow label="Stamina" value={caughtFish.stamina} color={accentOf(caughtFish)} />
               </div>
 
-              <div className="flex items-center justify-between border-y border-[#1C2733] py-2.5 mb-3.5">
-                <span className="fs-label">{difficultyText(lang, caughtFish.stars)}</span>
+              <div className="mb-3 flex items-center justify-between border-t border-[#1C2733] pt-3">
+                <span className="text-[13px] text-[#9AA9B8]">{difficultyText(lang, caughtFish.stars)}</span>
                 <span className="text-[13px]" style={{ color: starHex(caughtFish.stars) }}><Stars n={caughtFish.stars} /></span>
               </div>
 
               {/* Dynamic Leaderboard Status Indicator */}
-              <div className="mb-5 py-2 px-3 bg-[#0D141B] border border-[#1C2733] text-center rounded">
-                {saveStatus === 'saving' && <p className="text-[11px] text-[#FFB020] fs-blink uppercase tracking-widest font-bold">{t('save.saving')}</p>}
-                {saveStatus === 'saved' && <p className="text-[11px] text-[#3DDC97] uppercase tracking-widest font-bold">{t('save.saved')}</p>}
-                {saveStatus === 'error' && <p className="text-[11px] text-[#FF3B47] uppercase tracking-widest font-bold">{t('save.error')}</p>}
+              <div className="mb-4 text-[14px] font-semibold">
+                {saveStatus === 'saving' && <p className="text-[#FFB020]">{t('save.saving')}</p>}
+                {saveStatus === 'saved' && <p className="text-[#3DDC97]">{t('save.saved')}</p>}
+                {saveStatus === 'error' && <p className="text-[#FF7A83]">{t('save.error')}</p>}
                 {!SCORES_ONLINE && (
-                  <p className="text-[11px] text-[#7C8B9C] uppercase tracking-widest font-bold">{t('save.offline')}</p>
+                  <p className="font-normal text-[#9AA9B8]">{t('save.offline')}</p>
                 )}
                 {saveStatus === 'idle' && !user && SCORES_ONLINE && (
                   <button
@@ -1408,39 +1504,33 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
                           depth_m: caughtFish.hookDepth,
                         }));
                       } catch { /* storage unavailable: the catch just isn't carried over */ }
-                      onLoginRequest();
+                      account.onLogin();
                     }}
-                    className="text-[11px] text-[#4DD0E1] hover:underline uppercase tracking-widest font-bold"
+                    className="min-h-[44px] text-left text-[#4DD0E1] underline underline-offset-4"
                   >
                     {t('save.login')}
                   </button>
                 )}
                 {/* Signed in without a profile: once it's saved, this catch posts automatically. */}
                 {saveStatus === 'idle' && user && !hasProfile && SCORES_ONLINE && (
-                  <button onClick={onProfileRequest} className="text-[11px] text-[#4DD0E1] hover:underline uppercase tracking-widest font-bold">
+                  <button onClick={() => { setHub('profile'); setEditingProfile(true); }} className="min-h-[44px] text-left text-[#4DD0E1] underline underline-offset-4">
                     {t('save.profile')}
                   </button>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setCardOpen(true)}
-                disabled={saveStatus === 'saving'}
-                className="w-full min-h-[48px] mb-2.5 border border-[#4DD0E1] text-[#4DD0E1] hover:bg-[#4DD0E1]/10 disabled:opacity-50 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4DD0E1] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05070A]"
-              >
-                <span className="fs-label !text-[#4DD0E1] !text-[11px]">{t('card.view')}</span>
-              </button>
-
-              <button onClick={generateConditions} className="w-full min-h-[52px] bg-[#4DD0E1] text-[#05070A] active:scale-[0.98] transition-transform">
-                <span className="fs-label !text-[#05070A] !text-[11px]">{t('result.dropAgain')}</span>
-              </button>
+              <button type="button" onClick={generateConditions} className="fs-btn fs-btn-go fs-btn-big w-full">{t('result.dropAgain')}</button>
+              <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                <button type="button" onClick={() => setCardOpen(true)} disabled={saveStatus === 'saving'} className="fs-btn fs-btn-ghost !px-3">{t('card.view')}</button>
+                <button type="button" onClick={() => openHub('log')} disabled={saveStatus === 'saving'} className="fs-btn fs-btn-ghost !px-3"><BookOpen aria-hidden="true" className="h-[18px] w-[18px]" />{t('nav.log')}</button>
+              </div>
             </div>
           </div>
         )}
 
         {cardOpen && gameState === 'CAUGHT' && caughtFish && (
           <CatchCardDialog
+            inFrame
             onClose={() => setCardOpen(false)}
             card={{
               species: { ...caughtFish, no: FISH_SPECIES.findIndex(f => f.name === caughtFish.name) + 1 },
@@ -1449,20 +1539,17 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
               angler: playerName || t('card.guest'),
               caughtAt: caughtAtRef.current,
               stats: catchStats,
-              ribbon: ribbonFor(caughtFish.weightKg, catchStats),
+              ribbon: catchRibbon,
             }}
           />
         )}
 
         {(gameState === 'SNAPPED' || gameState === 'ESCAPED') && (
-          <div className="absolute inset-0 bg-[#05070A]/97 backdrop-blur-md z-20 flex flex-col justify-center px-6">
-            <div className="w-full max-w-[320px] mx-auto">
-              <span className="fs-label" style={{ color: gameState === 'SNAPPED' ? '#FF3B47' : '#FFB020' }}>{gameState === 'SNAPPED' ? t('lost.snappedTitle') : t('lost.escapedTitle')}</span>
-              <h2 className="fs-num text-[30px] font-bold leading-none mt-3 mb-4" style={{ color: gameState === 'SNAPPED' ? '#FF3B47' : '#FFB020' }}>{gameState === 'SNAPPED' ? 'SNAP' : 'DROPPED'}</h2>
-              <p className="text-[13px] text-[#7C8B9C] leading-relaxed mb-7">{gameState === 'SNAPPED' ? (snapReason ? t(snapReason.key, { fish: snapReason.fish ?? '' }) : '') : t('lost.escapedBody')}</p>
-              <button onClick={generateConditions} className="w-full min-h-[52px] border active:scale-[0.98] transition-transform" style={{ backgroundColor: gameState === 'SNAPPED' ? '#FF3B47' : '#FFB020', borderColor: gameState === 'SNAPPED' ? '#FF3B47' : '#FFB020', color: '#05070A' }}>
-                <span className="fs-label !text-[#05070A] !text-[11px]">{gameState === 'SNAPPED' ? t('lost.snappedCta') : t('lost.escapedCta')}</span>
-              </button>
+          <div className="fs-after fs-panel z-20 py-6">
+            <div className="mx-auto my-auto w-full max-w-[380px]">
+              <h2 className="text-[34px] font-extrabold leading-none tracking-tight" style={{ color: gameState === 'SNAPPED' ? '#FF5A65' : '#FFB020' }}>{gameState === 'SNAPPED' ? t('lost.snappedTitle') : t('lost.escapedTitle')}</h2>
+              <p className="mb-7 mt-4 text-[16px] leading-relaxed text-[#D3DDE6]">{gameState === 'SNAPPED' ? (snapReason ? t(snapReason.key, { fish: snapReason.fish ?? '' }) : '') : t('lost.escapedBody')}</p>
+              <button type="button" onClick={generateConditions} className="fs-btn fs-btn-go fs-btn-big w-full">{gameState === 'SNAPPED' ? t('lost.snappedCta') : t('lost.escapedCta')}</button>
             </div>
           </div>
         )}
@@ -1473,20 +1560,21 @@ function FishingSimulator({ user, hasProfile, playerName, onCatchSaved, onLoginR
               {spotRect ? <div className="absolute border border-[#FFB020] pointer-events-none transition-all duration-300 ease-out" style={{ left: spotRect.left, top: spotRect.top, width: spotRect.width, height: spotRect.height, boxShadow: '0 0 0 9999px rgba(5,7,10,0.88), 0 0 24px rgba(255,176,32,0.35)' }} /> : <div className="absolute inset-0 bg-[#05070A]/88" />}
             </div>
             <div className={`absolute inset-x-0 z-40 px-4 ${captionAtBottom ? 'bottom-0' : 'top-0'}`} style={captionAtBottom ? { paddingBottom: 'max(1rem, env(safe-area-inset-bottom))', paddingTop: '1rem' } : { paddingTop: 'max(1rem, env(safe-area-inset-top))', paddingBottom: '1rem' }}>
-              <div className="bg-[#0D141B] border border-[#1C2733] p-4">
+              <div className="rounded-[16px] bg-[#0D141B] border border-[#263542] p-4 desk:mx-auto desk:max-w-[560px] desk:p-6">
                 <div className="flex items-center justify-between mb-3.5">
-                  <span className="fs-label !text-[#FFB020]">{stepText.eyebrow}</span>
-                  <span className="fs-num text-[10px] text-[#4A5A69]">{String(tutorialStep + 1).padStart(2, '0')} / {String(TUTORIAL_STEPS.length).padStart(2, '0')}</span>
+                  <span className="text-[14px] font-bold text-[#FFB020]">{stepText.eyebrow}</span>
+                  <span className="fs-num text-[13px] text-[#9AA9B8]">{String(tutorialStep + 1).padStart(2, '0')} / {String(TUTORIAL_STEPS.length).padStart(2, '0')}</span>
                 </div>
                 <h3 className="text-[19px] font-bold text-[#E6EDF3] leading-[1.15] mb-2">{stepText.title}</h3>
-                <p className="text-[13px] text-[#7C8B9C] leading-relaxed">{stepText.body}</p>
+                <p className="text-[15px] text-[#B8C4D0] leading-relaxed">{stepText.body}</p>
+                {step.techniques && <TechniqueChart lang={lang} />}
                 <div className="flex gap-1 my-4">{TUTORIAL_STEPS.map((_, i) => (<div key={i} className={`h-[2px] flex-1 ${i <= tutorialStep ? 'bg-[#FFB020]' : 'bg-[#1C2733]'}`} />))}</div>
                 <div className="flex gap-2">
-                  <button aria-disabled={tutorialStep === 0} className={`min-h-[44px] px-4 bg-[#111A22] border border-[#1C2733] active:scale-95 transition ${tutorialStep === 0 ? 'opacity-30' : ''}`} onPointerDown={(e) => { e.stopPropagation(); prevTutorial(); }}><span className="fs-label">{t('tut.back')}</span></button>
-                  <button className="flex-1 min-h-[44px] bg-[#FFB020] text-[#05070A] active:scale-[0.98] transition-transform" onPointerDown={(e) => { e.stopPropagation(); nextTutorial(); }}><span className="fs-label !text-[#05070A]">{tutorialStep === TUTORIAL_STEPS.length - 1 ? t('tut.start') : t('tut.next')}</span></button>
-                  <button className="min-h-[44px] px-4 bg-[#111A22] border border-[#1C2733] active:scale-95 transition" onPointerDown={(e) => { e.stopPropagation(); closeTutorial(); }}><span className="fs-label">{t('tut.skip')}</span></button>
+                  <button aria-disabled={tutorialStep === 0} className={`fs-btn fs-btn-ghost !px-3 ${tutorialStep === 0 ? 'opacity-30' : ''}`} onPointerDown={(e) => { e.stopPropagation(); prevTutorial(); }}>{t('tut.back')}</button>
+                  <button className="fs-btn fs-btn-go flex-1 !px-3" onPointerDown={(e) => { e.stopPropagation(); nextTutorial(); }}>{tutorialStep === TUTORIAL_STEPS.length - 1 ? t('tut.start') : t('tut.next')}</button>
+                  <button className="!px-3 fs-btn fs-btn-quiet" onPointerDown={(e) => { e.stopPropagation(); closeTutorial(); }}>{t('tut.skip')}</button>
                 </div>
-                <p className="fs-label !text-[8px] text-center mt-3.5 !text-[#31414F]">{isTouch ? t('tut.hintTouch') : t('tut.hintMouse')}</p>
+                <p className="mt-3 text-center text-[12px] text-[#9AA9B8]">{isTouch ? t('tut.hintTouch') : t('tut.hintMouse')}</p>
               </div>
             </div>
           </>
@@ -1893,18 +1981,25 @@ function GamePageContent() {
       </section>
 
       {/* --- 4. GAME SECTION --- */}
-      <section ref={gameRef} className="relative w-full border-t border-[#1C2733] py-6 md:py-10">
+      <section ref={gameRef} className="relative w-full border-t border-[#1C2733] py-6 md:py-10 desk:pt-27">
         <FishingSimulator
-          user={user}
-          hasProfile={hasProfile}
-          playerName={profile?.displayName ?? ''}
           onCatchSaved={fetchLeaderboard}
-          onLoginRequest={handleGoogleLogin}
-          onProfileRequest={() => setShowOnboarding(true)}
+          account={{
+            supabase,
+            user,
+            checking: authLoading,
+            hasProfile,
+            profile,
+            message: authError ? { key: authError, bad: true } : authNotice ? { key: authNotice, bad: false } : null,
+            onLogin: handleGoogleLogin,
+            onLogout: handleLogout,
+            onSaveProfile: handleCompleteProfile,
+            ranking: leaderboard,
+            rankingLoading: leaderboardLoading,
+            testing: phase === 'test',
+            timeLeft,
+          }}
         />
-        <div className="mt-4 flex justify-center">
-          <FishLog supabase={supabase} user={user} hasProfile={hasProfile} playerName={profile?.displayName ?? ''} species={FISH_SPECIES} />
-        </div>
       </section>
 
       {/* --- LEADERBOARD WITH SEASONAL TIMER (below the game, so players start sooner) --- */}
@@ -2055,7 +2150,7 @@ function GamePageContent() {
 
           <dl className="grid grid-cols-3 gap-3 sm:gap-4 w-full mb-8">
             {[
-              { value: '20', label: t('about.species') },
+              { value: String(FISH_SPECIES.length), label: t('about.species') },
               { value: '3', label: t('about.tides') },
               { value: 'S1', label: t('about.live') },
             ].map(({ value, label }) => (

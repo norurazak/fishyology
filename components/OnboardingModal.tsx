@@ -50,6 +50,8 @@ interface OnboardingModalProps {
   /** The saved profile, when editing, so the form opens with it filled in. */
   initial?: ProfileFields | null;
   mode?: 'create' | 'edit';
+  /** Shows just the form, filling the space it's put in (the game window's Profile page). */
+  inline?: boolean;
 }
 
 /** "a, b and c" for the save hint, with the language's own "and". */
@@ -57,7 +59,7 @@ function listWords(words: string[], and: string) {
   return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} ${and} ${words[words.length - 1]}`;
 }
 
-export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'create' }: OnboardingModalProps) {
+export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'create', inline = false }: OnboardingModalProps) {
   const { t } = useGameLanguage();
   const [displayName, setDisplayName] = useState(initial?.displayName ?? '');
   const [selectedState, setSelectedState] = useState(initial?.state ?? '');
@@ -94,7 +96,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
         cancelRef.current();
         return;
       }
-      if (event.key !== 'Tab' || !dialogRef.current) return;
+      if (inline || event.key !== 'Tab' || !dialogRef.current) return;
       const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
       if (focusable.length === 0) return;
       const first = focusable[0];
@@ -113,7 +115,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
       document.removeEventListener('keydown', onKeyDown);
       previouslyFocused?.focus?.();
     };
-  }, []);
+  }, [inline]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,26 +136,26 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
     }
   };
 
-  const labelClass = "font-sans text-xs font-bold tracking-[0.15em] uppercase text-[#7C8B9C]";
+  const labelClass = "font-sans text-[14px] font-semibold text-[#B8C4D0]";
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#05070A]/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className={inline ? "select-text" : "fixed inset-0 z-[100] bg-[#05070A]/80 backdrop-blur-sm flex items-center justify-center p-4"}>
 
       {/* Modal Container */}
       <div
         ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
+        role={inline ? 'group' : 'dialog'}
+        aria-modal={inline ? undefined : true}
         aria-labelledby="onboarding-title"
-        className="bg-[#0D141B] border border-[#1C2733] max-w-md w-full shadow-[0_30px_80px_rgba(0,0,0,0.8)] overflow-hidden flex flex-col max-h-[90dvh]"
+        className={`bg-[#0D141B] border border-[#1C2733] w-full rounded-[14px] overflow-hidden flex flex-col ${inline ? '' : 'max-w-md max-h-[90dvh] shadow-[0_30px_80px_rgba(0,0,0,0.8)]'}`}
       >
 
         {/* Header */}
         <div className="border-b border-[#1C2733] px-6 py-4 bg-[#0A1017]">
-          <span className="font-sans text-xs font-bold tracking-[0.2em] uppercase text-[#4DD0E1]">
+          <span className="font-sans text-[14px] font-semibold text-[#4DD0E1]">
             {mode === 'edit' ? t('pf.eyebrowEdit') : t('pf.eyebrowCreate')}
           </span>
-          <h2 id="onboarding-title" className="text-2xl font-black uppercase text-[#E6EDF3] tracking-tight mt-1">
+          <h2 id="onboarding-title" className="text-2xl font-extrabold text-white tracking-tight mt-0.5">
             {mode === 'edit' ? t('pf.titleEdit') : t('pf.titleCreate')}
           </h2>
         </div>
@@ -176,7 +178,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder={t('pf.placeholder')}
-                className="bg-[#111A22] border border-[#1C2733] text-[#E6EDF3] px-4 py-3 outline-none focus:border-[#4DD0E1] transition-colors placeholder:text-[#4A5A69]"
+                className="rounded-[10px] bg-[#111A22] border border-[#31414F] text-[#E6EDF3] px-4 py-3 outline-none focus:border-[#4DD0E1] transition-colors placeholder:text-[#7C8B9C]"
               />
             </div>
 
@@ -192,10 +194,10 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
                     type="button"
                     aria-pressed={gender === g}
                     onClick={() => setGender(gender === g ? '' : g)}
-                    className={`py-3 px-2 border text-sm font-semibold transition-colors ${FOCUS_RING} ${
+                    className={`rounded-[10px] py-3 px-2 border text-sm font-semibold transition-colors ${FOCUS_RING} ${
                       gender === g
                         ? 'bg-[#4DD0E1]/10 border-[#4DD0E1] text-[#4DD0E1]'
-                        : 'bg-[#111A22] border-[#1C2733] text-[#7C8B9C] hover:border-[#4A5A69]'
+                        : 'bg-[#111A22] border-[#31414F] text-[#B8C4D0] hover:border-[#4A5A69]'
                     }`}
                   >
                     {t(GENDER_LABEL[g])}
@@ -214,7 +216,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
                 required
                 value={selectedState}
                 onChange={(e) => setSelectedState(e.target.value)}
-                className="bg-[#111A22] border border-[#1C2733] text-[#E6EDF3] px-4 py-3 outline-none focus:border-[#4DD0E1] transition-colors appearance-none cursor-pointer"
+                className="rounded-[10px] bg-[#111A22] border border-[#31414F] text-[#E6EDF3] px-4 py-3 outline-none focus:border-[#4DD0E1] transition-colors appearance-none cursor-pointer"
               >
                 <option value="" disabled>{t('pf.selectState')}</option>
                 {MALAYSIA_STATES.map((state) => (
@@ -256,7 +258,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
           {saveError ? (
             <p role="alert" className="text-xs font-bold text-[#FF3B47]">{saveError}</p>
           ) : !isFormValid ? (
-            <p id="onboarding-hint" className="text-xs text-[#7C8B9C]">
+            <p id="onboarding-hint" className="text-[13px] text-[#9AA9B8]">
               {t('pf.hint', { missing: listWords(missing, t('pf.and')) })}
             </p>
           ) : null}
@@ -266,7 +268,7 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
               <button
                 type="button"
                 onClick={onCancel}
-                className={`flex-1 py-4 text-xs font-bold tracking-widest uppercase transition-all duration-300 bg-[#111A22] text-[#7C8B9C] border border-[#1C2733] hover:text-[#E6EDF3] hover:bg-[#1C2733] ${FOCUS_RING}`}
+                className={`flex-1 rounded-[11px] py-3.5 text-[15px] font-bold transition-colors bg-[#111A22] text-[#B8C4D0] border border-[#1C2733] hover:text-[#E6EDF3] hover:bg-[#1C2733] ${FOCUS_RING}`}
               >
                 {t('pf.cancel')}
               </button>
@@ -277,10 +279,10 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
               form="onboarding-form"
               disabled={!isFormValid || saving}
               aria-describedby={!isFormValid ? 'onboarding-hint' : undefined}
-              className={`flex-1 py-4 text-xs font-bold tracking-widest uppercase transition-all duration-300 ${FOCUS_RING} ${
+              className={`flex-1 rounded-[11px] py-3.5 text-[15px] font-bold transition-colors ${FOCUS_RING} ${
                 isFormValid && !saving
-                  ? 'bg-[#4DD0E1] text-[#05070A] hover:bg-[#3DDC97] hover:shadow-[0_0_20px_rgba(77,208,225,0.3)] cursor-pointer'
-                  : 'bg-[#1C2733] text-[#4A5A69] cursor-not-allowed'
+                  ? 'bg-[#3DDC97] text-[#04120C] hover:bg-[#5BE8AC] cursor-pointer'
+                  : 'bg-[#1C2733] text-[#7C8B9C] cursor-not-allowed'
               }`}
             >
               {saving ? t('pf.saving') : mode === 'edit' ? t('pf.saveChanges') : t('pf.saveProfile')}
