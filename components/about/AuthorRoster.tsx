@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { motion, AnimatePresence } from "framer-motion";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import PitchForm from "@/components/about/PitchForm";
 
 const FOCUSABLE =
@@ -18,6 +18,10 @@ interface Author {
   image: string;
   specialties: string[];
   isActionCard?: boolean;
+  /** Contributing writers sit in their own section under the main roster, on smaller cards. */
+  isContributor?: boolean;
+  /** Optional outside link shown at the foot of the profile pop-up. */
+  website?: { label: string; url: string };
 }
 
 const authorsData: Author[] = [
@@ -42,6 +46,18 @@ const authorsData: Author[] = [
     image:
       "https://res.cloudinary.com/dub3h3elq/image/upload/v1776784018/IMG-20260125-WA0043_209835874247036.jpg_esuelu.jpg",
     specialties: ["Social Documentarist", "Mag Write", "SportFishing"],
+  },
+  {
+    id: "kelmund-yeo",
+    name: "Kelmund Yeo",
+    role: "Contributing Writer",
+    shortBio: "Singapore-based writer covering the charter fleets behind Southeast Asia's fishing ports.",
+    fullBio:
+      "Kelmund Yeo is a Singapore-based writer and the founder of Find a Fishing Charter, a directory that verifies charter operators boat by boat before listing them. His writing focuses on the working fleets behind Southeast Asia's fishing ports — who runs the boats, how they fish, and what an angler can actually expect on the water. A former teacher with over twenty years in education, he brings the same habit to fishing writing: check the facts first, then tell the story plainly.",
+    image: "/authors/kelmund-yeo.jpg",
+    specialties: ["Charter-boat verification", "Southeast Asia fishing ports", "Rompin sailfish fleet"],
+    isContributor: true,
+    website: { label: "Find a Fishing Charter", url: "https://findafishingcharter.com/" },
   },
   {
     id: "nemo",
@@ -196,6 +212,19 @@ function AuthorModal({ author, onClose }: { author: Author; onClose: () => void 
           </div>
 
           <p className="text-abyss/80 leading-relaxed font-medium">{author.fullBio}</p>
+
+          {author.website && (
+            <a
+              href={author.website.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex items-center gap-2 self-start text-sm font-bold text-abyss underline underline-offset-4 hover:text-tuna-on-light focus:outline-none focus-visible:ring-2 focus-visible:ring-abyss rounded-sm"
+            >
+              {author.website.label}
+              <ExternalLink size={14} aria-hidden="true" />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          )}
         </div>
       </div>
     </ModalShell>
@@ -241,10 +270,13 @@ export default function AuthorRoster() {
     setSelectedAuthor(author);
   };
 
+  const coreAuthors = authorsData.filter((a) => !a.isContributor);
+  const contributors = authorsData.filter((a) => a.isContributor);
+
   return (
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 md:gap-6">
-        {authorsData.map((author) => (
+        {coreAuthors.map((author) => (
           <button
             key={author.id}
             type="button"
@@ -297,6 +329,40 @@ export default function AuthorRoster() {
           </button>
         ))}
       </div>
+
+      {contributors.length > 0 && (
+        <div className="mt-12 md:mt-14">
+          <h3 className="text-xs font-black uppercase tracking-widest text-abyss/70 mb-4 md:mb-5">
+            Contributing Writers
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {contributors.map((author) => (
+              <button
+                key={author.id}
+                type="button"
+                onClick={() => setSelectedAuthor(author)}
+                aria-label={`Read ${author.name}'s full profile`}
+                className="group flex items-center gap-4 text-left cursor-pointer bg-white border border-abyss/10 rounded-lg p-4 shadow-sm hover:shadow-lg transition-[box-shadow,transform] duration-500 motion-safe:hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-abyss focus-visible:ring-offset-2"
+              >
+                <div className="relative h-20 w-20 shrink-0 rounded-lg overflow-hidden bg-black/5">
+                  <Image src={author.image} alt="" fill sizes="80px" className="object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <span className="block text-[0.7rem] font-black uppercase tracking-widest text-abyss/70 mb-1">
+                    {author.role}
+                  </span>
+                  <span className="block text-lg font-serif font-bold leading-tight text-abyss mb-1 group-hover:underline underline-offset-4">
+                    {author.name}
+                  </span>
+                  <span className="block text-sm font-medium leading-snug text-abyss/70 line-clamp-2">
+                    {author.shortBio}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {selectedAuthor && (
