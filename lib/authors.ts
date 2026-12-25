@@ -33,6 +33,15 @@ export const authorsData: Author[] = [
     specialties: ["Social Documentarist", "Mag Write", "SportFishing"]
   },
   {
+    id: "kelmund-yeo",
+    name: "Kelmund Yeo",
+    role: "Contributing Writer",
+    shortBio: "Singapore-based writer covering the charter fleets behind Southeast Asia's fishing ports.",
+    fullBio: "Kelmund Yeo is a Singapore-based writer and the founder of Find a Fishing Charter, a directory that verifies charter operators boat by boat before listing them. His writing focuses on the working fleets behind Southeast Asia's fishing ports — who runs the boats, how they fish, and what an angler can actually expect on the water. A former teacher with over twenty years in education, he brings the same habit to fishing writing: check the facts first, then tell the story plainly.",
+    image: "/authors/kelmund-yeo.jpg",
+    specialties: ["Charter-boat verification", "Southeast Asia fishing ports", "Rompin sailfish fleet"]
+  },
+  {
     id: "nemo",
     name: "Nemo",
     role: "Fishyology Insight",
