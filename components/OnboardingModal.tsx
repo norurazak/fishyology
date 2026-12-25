@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useGameLanguage } from '@/components/game/GameLanguage';
 import type { GameStringKey } from '@/lib/game-i18n';
+import { AVATARS, avatarSrc } from '@/lib/avatars';
 
 // --- DATA: MALAYSIAN STATES ---
 const MALAYSIA_STATES = [
@@ -10,21 +11,6 @@ const MALAYSIA_STATES = [
   'Pahang', 'Perak', 'Perlis', 'Pulau Pinang', 'Sabah',
   'Sarawak', 'Selangor', 'Terengganu', 'Kuala Lumpur',
   'Labuan', 'Putrajaya'
-];
-
-// --- DATA: AVATAR OPTIONS ---
-// You can replace these URLs with your actual game assets
-const AVATAR_OPTIONS = [
-  { id: 'av1', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler1&backgroundColor=0D141B' },
-  { id: 'av2', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler2&backgroundColor=0D141B' },
-  { id: 'av3', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler3&backgroundColor=0D141B' },
-  { id: 'av4', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler4&backgroundColor=0D141B' },
-  { id: 'av5', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler5&backgroundColor=0D141B' },
-  { id: 'av6', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler6&backgroundColor=0D141B' },
-  { id: 'av7', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler7&backgroundColor=0D141B' },
-  { id: 'av8', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler8&backgroundColor=0D141B' },
-  { id: 'av9', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler9&backgroundColor=0D141B' },
-  { id: 'av10', url: 'https://api.dicebear.com/7.x/bottts/svg?seed=Angler10&backgroundColor=0D141B' },
 ];
 
 // Gender is optional: it isn't shown anywhere, so players aren't made to share it.
@@ -64,7 +50,8 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
   const [displayName, setDisplayName] = useState(initial?.displayName ?? '');
   const [selectedState, setSelectedState] = useState(initial?.state ?? '');
   const [gender, setGender] = useState(initial?.gender ?? '');
-  const [selectedAvatar, setSelectedAvatar] = useState<string>(initial?.avatarUrl ?? '');
+  // An avatar that is no longer offered counts as none, so the player picks a new one.
+  const [selectedAvatar, setSelectedAvatar] = useState<string>(avatarSrc(initial?.avatarUrl) ? initial!.avatarUrl : '');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
@@ -230,24 +217,29 @@ export default function OnboardingModal({ onSubmit, onCancel, initial, mode = 'c
               <span id="avatar-label" className={labelClass}>
                 {t('pf.avatar')}
               </span>
-              <div role="group" aria-labelledby="avatar-label" className="grid grid-cols-5 gap-3">
-                {AVATAR_OPTIONS.map((avatar, index) => (
-                  <button
-                    key={avatar.id}
-                    type="button"
-                    aria-label={t('pf.avatarN', { n: index + 1 })}
-                    aria-pressed={selectedAvatar === avatar.url}
-                    onClick={() => setSelectedAvatar(avatar.url)}
-                    className={`relative aspect-square rounded-full overflow-hidden border-2 transition-all ${FOCUS_RING} ${
-                      selectedAvatar === avatar.url
-                        ? 'border-[#4DD0E1] scale-110 shadow-[0_0_15px_rgba(77,208,225,0.4)] z-10'
-                        : 'border-transparent opacity-60 hover:opacity-100 hover:scale-105'
-                    }`}
-                  >
-                    <img src={avatar.url} alt="" className="w-full h-full object-cover bg-[#1C2733]" />
-                  </button>
-                ))}
-              </div>
+              {(['male', 'female'] as const).map((group) => (
+                <div key={group} role="group" aria-labelledby={`avatar-label avatar-${group}`}>
+                  <span id={`avatar-${group}`} className="mb-2 block text-[13px] text-[#9AA9B8]">{t(`pf.${group}`)}</span>
+                  <div className="mb-2 grid grid-cols-5 gap-3">
+                    {AVATARS[group].map((avatar, index) => (
+                      <button
+                        key={avatar.id}
+                        type="button"
+                        aria-label={t('pf.avatarN', { n: index + 1 })}
+                        aria-pressed={selectedAvatar === avatar.id}
+                        onClick={() => setSelectedAvatar(avatar.id)}
+                        className={`relative aspect-square rounded-full transition-all ${FOCUS_RING} ${
+                          selectedAvatar === avatar.id
+                            ? 'scale-110 z-10 outline outline-[3px] outline-offset-2 outline-[#4DD0E1] shadow-[0_0_15px_rgba(77,208,225,0.4)]'
+                            : 'opacity-80 hover:opacity-100 hover:scale-105'
+                        }`}
+                      >
+                        <img src={avatar.src} alt="" width={240} height={240} className="h-full w-full rounded-full object-cover" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
 
           </form>

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import type { Post } from "@/lib/mdx";
 import { cloudinaryImage } from "@/lib/cloudinary";
+import { GAME_LOGO, GAME_LOGO_WIDTHS } from "@/lib/game-logo";
 import VideoCarousel, { type FeaturedVideo } from "./VideoCarousel";
 
 const FALLBACK_IMAGE =
@@ -14,16 +15,6 @@ const FEATURED_VIDEOS: FeaturedVideo[] = [
   { id: "bAsURlbHmak", title: "Chasing Pacific Sailfish | Tioman Island Fishing Expedition 2026" },
   { id: "do6SLGq2d5A", title: "Kolam Pancing Dinosaur | Gasak Chao Phraya di Kuala Kangsar" },
 ];
-
-/* Copy for the game tile, mirroring the game's own hero. */
-const GAME = {
-  href: "/game",
-  image:
-    "https://res.cloudinary.com/dub3h3elq/image/upload/v1783502920/IMG_5329-EDIT_xh673d.jpg",
-  eyebrow: "Game",
-  title: "Jigging Master",
-  summary: "Master the Ocean. Conquer the Fight.",
-};
 
 /* Shared keyboard focus ring for the tile links. The ring sits outside the box
    so the tiles' overflow-hidden never clips it. */
@@ -97,19 +88,39 @@ function PhotoTile({
   );
 }
 
-/** The call for authors: a dark tile whose Tuna pill is the one accent. */
+/** The game: its logo is the whole tile, so the row is as tall as the logo. */
+function GameTile() {
+  return (
+    <Link
+      href="/game"
+      className={`group block w-full rounded-3xl motion-safe:transition-transform motion-safe:duration-500 motion-safe:hover:-translate-y-1 ${FOCUS_RING}`}
+    >
+      <img
+        {...cloudinaryImage(GAME_LOGO, { sizes: "(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 25vw", widths: GAME_LOGO_WIDTHS })}
+        alt="Play Jigging Master, the Fishyology fishing game"
+        width={1847}
+        height={1854}
+        loading="lazy"
+        className="h-auto w-full motion-safe:transition-[filter] motion-safe:duration-500 group-hover:drop-shadow-xl"
+      />
+    </Link>
+  );
+}
+
+/** The call for authors: a dark tile whose Tuna pill is the one accent. On small laptops it is
+    cut down so the game logo beside it still sets the height of the row. */
 function AuthorCallTile({ className = "" }: { className?: string }) {
   return (
     <Link
       href="/about#pitch-section"
-      className={`${TILE} flex flex-col justify-between gap-5 bg-abyss p-6 md:p-7 ${className}`}
+      className={`${TILE} flex flex-col justify-between gap-5 bg-abyss p-6 md:p-7 lg:max-xl:gap-3 lg:max-xl:p-5 ${className}`}
     >
       <div>
         <span className="block text-white text-xs font-bold uppercase tracking-widest mb-3">Write for Fishyology</span>
-        <h3 className="font-serif text-2xl md:text-3xl leading-[1.1] text-white text-balance">
+        <h3 className="font-serif text-2xl md:text-3xl lg:max-xl:text-[1.375rem] leading-[1.1] text-white text-balance">
           Tell your story. Inspire the next cast.
         </h3>
-        <p className="mt-3 text-[#FFFFFF]/80 text-sm leading-relaxed">
+        <p className="mt-3 text-[#FFFFFF]/80 text-sm leading-relaxed lg:max-xl:hidden">
           Have a trip report or strategy worth sharing? We want to publish it in the Fishyology Journal.
         </p>
       </div>
@@ -150,7 +161,7 @@ export default function Showcase({ story }: { story?: Post }) {
         </div>
       </div>
 
-      <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 lg:grid-rows-[minmax(18rem,auto)_minmax(18rem,auto)] gap-4">
+      <ul className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 lg:grid-rows-[minmax(18rem,auto)_auto] gap-4">
         {story && (
           <li className="md:col-span-2 lg:row-span-2">
             <PhotoTile
@@ -169,11 +180,11 @@ export default function Showcase({ story }: { story?: Post }) {
         <li className="md:col-span-2">
           <VideoCarousel videos={FEATURED_VIDEOS} className="w-full aspect-video" />
         </li>
-        <li>
-          <PhotoTile {...GAME} sizes="(max-width: 768px) 100vw, 25vw" className="h-full min-h-[18rem]" />
+        <li className="flex items-center">
+          <GameTile />
         </li>
         <li>
-          <AuthorCallTile className="h-full min-h-[18rem]" />
+          <AuthorCallTile className="h-full" />
         </li>
       </ul>
     </section>

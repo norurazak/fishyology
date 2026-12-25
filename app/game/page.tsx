@@ -6,7 +6,10 @@ import { createClient } from '@supabase/supabase-js';
 import OnboardingModal, { type ProfileFields } from '@/components/OnboardingModal';
 import { GameLanguageProvider, LanguageToggle, useGameLanguage } from '@/components/game/GameLanguage';
 import CatchCardDialog from '@/components/game/CatchCardDialog';
-import GameHub, { GameNav, type HubAccount, type HubTab } from '@/components/game/GameHub';
+import GameHub, { GameNav, GoogleMark, type HubAccount, type HubTab } from '@/components/game/GameHub';
+import { avatarSrc } from '@/lib/avatars';
+import { cloudinaryImage } from '@/lib/cloudinary';
+import { GAME_LOGO, GAME_LOGO_WIDTHS } from '@/lib/game-logo';
 import { ArrowRight, BookOpen, CircleHelp, MapPin, Maximize, Minimize, Star, X } from 'lucide-react';
 import CoverMusic from '@/components/game/CoverMusic';
 import { loadClick, playClick, startPlaySound, unlockSound } from '@/lib/game-sound';
@@ -611,7 +614,7 @@ function FishingSimulator({ account, onCatchSaved }: { account: HubAccount; onCa
     if (SCORES_ONLINE && user && hasProfile) return;
     if (loggedRef.current === caughtFish) return;
     loggedRef.current = caughtFish;
-    setCatchStats(addGuestCatch(caughtFish.name, caughtFish.weightKg, caughtFish.hookDepth));
+    setCatchStats(addGuestCatch(caughtFish.name, caughtFish.weightKg, caughtFish.hookDepth, caughtFish));
   }, [gameState, caughtFish, user, hasProfile]);
 
   const openTutorial = useCallback(() => { setTutorialStep(0); setTutorialOpen(true); }, []);
@@ -1111,7 +1114,7 @@ function FishingSimulator({ account, onCatchSaved }: { account: HubAccount; onCa
         .fs-panel { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; padding-inline: 20px; background: linear-gradient(180deg, rgba(5,16,26,.86), rgba(4,8,13,.95) 40%); scrollbar-width: thin; scrollbar-color: #31414F transparent; }
         .fs-icon-top { top: max(.75rem, env(safe-area-inset-top)); }
         .fs-icon-second { right: 64px; }
-        .fs-cover-text { padding-bottom: calc(63px + 1.5rem + env(safe-area-inset-bottom)); }
+        .fs-cover-text { padding-top: 64px; padding-bottom: calc(63px + 1.5rem + env(safe-area-inset-bottom)); }
         .fs-cover-shade { background: linear-gradient(180deg, rgba(4,9,15,0) 30%, rgba(4,9,15,0.78) 56%, rgba(4,9,15,0.96) 100%); }
         @media (min-width: 1024px) and (min-aspect-ratio: 11/10) and (pointer: fine) {
           .fs-label { font-size: 11px; letter-spacing: .16em; }
@@ -1312,16 +1315,18 @@ function FishingSimulator({ account, onCatchSaved }: { account: HubAccount; onCa
               ))}
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 flex flex-col items-center px-6 fs-cover-text desk:right-auto desk:top-0 desk:w-[min(560px,50%)] desk:items-start desk:justify-center desk:pl-16 desk:pr-0">
-              <h2 className="fs-up text-center text-[clamp(44px,8.5dvh,60px)] desk:text-left desk:text-[clamp(48px,9.5dvh,84px)] font-black uppercase leading-[0.86] tracking-[-0.02em] text-white drop-shadow-[0_6px_30px_rgba(0,0,0,0.8)]" style={{ animationDelay: '.18s' }}>
-                Jigging<br />Master
+            <div className="absolute inset-0 flex flex-col items-center justify-end px-6 fs-cover-text desk:right-auto desk:w-[min(560px,50%)] desk:items-start desk:justify-center desk:pl-16 desk:pr-0">
+              {/* The logo's space gives way to the buttons on a short screen; the logo fills 85% of it. */}
+              <h2 className="fs-up flex min-h-0 w-full shrink grow-0 basis-[330px] items-end desk:basis-[380px]" style={{ animationDelay: '.18s' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element -- resized by Cloudinary */}
+                <img {...cloudinaryImage(GAME_LOGO, { sizes: '325px', widths: GAME_LOGO_WIDTHS })} alt="Jigging Master" fetchPriority="high" draggable={false} className="h-[85%] w-full object-contain drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)] desk:object-left" />
               </h2>
 
-              <p className="fs-up mt-4 text-center text-[18px] font-medium leading-snug text-[#D3DDE6] desk:mt-6 desk:text-left desk:text-[22px]" style={{ animationDelay: '.32s' }}>
-                {t('cover.line1')}<br />{t('cover.line2')}
+              <p className="fs-up mt-3 shrink-0 text-center text-[16px] font-medium leading-snug text-[#D3DDE6] desk:mt-4 desk:text-left desk:text-[20px]" style={{ animationDelay: '.32s' }}>
+                {t('cover.line1')} {t('cover.line2')}
               </p>
 
-              <div className="fs-up mt-6 flex w-full max-w-[340px] flex-col gap-2.5 desk:mt-9 desk:max-w-[460px] desk:flex-row" style={{ animationDelay: '.46s' }}>
+              <div className="fs-up mt-4 flex w-full max-w-[340px] shrink-0 flex-col gap-2.5 desk:mt-6 desk:max-w-[460px] desk:flex-row" style={{ animationDelay: '.46s' }}>
                 <button type="button" onClick={leaveCover} className="fs-btn fs-btn-go fs-btn-big desk:flex-1">
                   {t('cover.start')}<ArrowRight aria-hidden="true" className="h-5 w-5" />
                 </button>
@@ -1330,7 +1335,30 @@ function FishingSimulator({ account, onCatchSaved }: { account: HubAccount; onCa
                 </button>
               </div>
 
-              <p className="fs-up mt-5 text-center text-[13px] text-[#B8C4D0] desk:text-left desk:text-[14px]" style={{ animationDelay: '.6s' }}>{t('cover.tagline')}</p>
+              {SCORES_ONLINE && (
+                <div className="fs-up mt-2.5 w-full max-w-[340px] shrink-0 desk:max-w-[460px]" style={{ animationDelay: '.52s' }}>
+                  {account.checking ? (
+                    <div aria-hidden="true" className="min-h-[48px]" /> // holds the space, so the buttons above don't jump
+                  ) : !user ? (
+                    <button type="button" onClick={account.onLogin} className="fs-btn fs-btn-light w-full">
+                      <GoogleMark />{t('auth.google')}
+                    </button>
+                  ) : hasProfile ? (
+                    <button type="button" onClick={() => openHub('profile')} className="fs-btn fs-btn-ghost w-full">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {avatarSrc(profile?.avatarUrl) && <img src={avatarSrc(profile?.avatarUrl)} alt="" className="h-[28px] w-[28px] rounded-full object-cover" />}
+                      {t('cover.playingAs', { name: playerName })}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => { setHub('profile'); setEditingProfile(true); }} className="fs-btn fs-btn-ghost w-full">
+                      {t('auth.completeProfile')}
+                    </button>
+                  )}
+                  {account.message?.bad && <p role="alert" className="mt-2 text-center text-[14px] font-semibold text-[#FF7A83] desk:text-left">{t(account.message.key)}</p>}
+                </div>
+              )}
+
+              <p className="fs-up mt-4 shrink-0 text-center text-[13px] text-[#B8C4D0] desk:text-left desk:text-[14px]" style={{ animationDelay: '.6s' }}>{t('cover.tagline')}</p>
             </div>
           </div>
         )}
@@ -1612,8 +1640,8 @@ function RankCard({ entry, rank }: { entry: LeaderboardEntry; rank: number }) {
         {rank}
       </span>
 
-      {entry.profiles?.avatar_url ? (
-        <img src={entry.profiles.avatar_url} alt="" className="h-9 w-9 shrink-0 rounded-full border border-[#1C2733] bg-[#111A22] object-cover" />
+      {avatarSrc(entry.profiles?.avatar_url) ? (
+        <img src={avatarSrc(entry.profiles?.avatar_url)} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
       ) : (
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1C2733] text-[13px] font-bold text-white">
           {entry.profiles?.display_name?.charAt(0) || 'A'}
@@ -1646,8 +1674,8 @@ function PodiumCard({ entry, rank }: { entry: LeaderboardEntry; rank: number }) 
         <span className="sr-only">{t('lb.place')}</span>{rank}
       </span>
 
-      {entry.profiles?.avatar_url ? (
-        <img src={entry.profiles.avatar_url} alt="" className="h-12 w-12 shrink-0 rounded-full border border-[#1C2733] bg-[#111A22] object-cover" />
+      {avatarSrc(entry.profiles?.avatar_url) ? (
+        <img src={avatarSrc(entry.profiles?.avatar_url)} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
       ) : (
         <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1C2733] text-base font-bold text-white">
           {name.charAt(0)}

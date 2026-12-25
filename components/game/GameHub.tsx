@@ -2,17 +2,21 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { BookOpen, Fish, House, LogOut, Pencil, Star, Trophy, User } from "lucide-react";
+import { BookOpen, Fish, House, Lock, LogOut, Pencil, Trophy, User } from "lucide-react";
 import OnboardingModal, { type ProfileFields } from "@/components/OnboardingModal";
 import AlbumCard from "@/components/game/AlbumCard";
 import CatchCardDialog from "@/components/game/CatchCardDialog";
 import type { CardSpecies } from "@/components/game/CatchCard";
 import FishArt from "@/components/game/FishArt";
 import { useGameLanguage } from "@/components/game/GameLanguage";
+import PatchDialog, { type OpenPatch } from "@/components/game/PatchDialog";
+import { RankFrame, RankPatch, StarsPatch } from "@/components/game/RankPatch";
 import { rate, TIERS, TIER_COLORS, type Tier } from "@/lib/catch-rating";
 import { fetchMyLog, readGuestLog, type FishLog, type SpeciesRecord } from "@/lib/fish-log";
+import { earnedAt, levelsFor, METAL_COLORS, ratingPatches } from "@/lib/game-levels";
 import { PLACES } from "@/lib/game-places";
-import type { GameStringKey } from "@/lib/game-i18n";
+import { avatarSrc } from "@/lib/avatars";
+import { tierName, type GameStringKey } from "@/lib/game-i18n";
 
 export type HubTab = "log" | "ranking" | "profile";
 
@@ -46,17 +50,6 @@ type Row = CardSpecies & { record?: SpeciesRecord; tier?: Tier };
 const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4DD0E1] focus-visible:ring-offset-2 focus-visible:ring-offset-[#05070A]";
 const CARD = "rounded-[14px] border border-[#1C2733] bg-[#0D141B]/95";
 
-// Titles come from how many species are in the log, so there is nothing extra to save.
-const TITLES: { min: number; key: GameStringKey }[] = [
-  { min: 0, key: "title.0" },
-  { min: 3, key: "title.1" },
-  { min: 10, key: "title.2" },
-  { min: 20, key: "title.3" },
-  { min: 51, key: "title.4" }, // every species
-];
-
-const tierName = (tier: Tier) => `tier.${tier.id}` as GameStringKey;
-
 // --- THE MENU ------------------------------------------------------------------------
 /** Tabs along the top on a computer, and a bar along the bottom on a phone. */
 export function GameNav({ active, avatarUrl, onHome, onOpen }: {
@@ -89,8 +82,8 @@ export function GameNav({ active, avatarUrl, onHome, onOpen }: {
               on ? "text-[#4DD0E1] desk:bg-[#4DD0E1] desk:text-[#05070A]" : "text-[#B8C4D0] hover:text-white desk:hover:bg-white/10"
             }`}
           >
-            {id === "profile" && avatarUrl ? (
-              <img src={avatarUrl} alt="" className="h-[22px] w-[22px] rounded-full bg-[#1C2733] object-cover" />
+            {id === "profile" && avatarSrc(avatarUrl) ? (
+              <img src={avatarSrc(avatarUrl)} alt="" className="h-[22px] w-[22px] rounded-full bg-[#1C2733] object-cover" />
             ) : (
               <Icon aria-hidden="true" className="h-[20px] w-[20px] desk:h-[17px] desk:w-[17px]" strokeWidth={on ? 2.4 : 2} />
             )}
@@ -124,12 +117,12 @@ export default function GameHub({ tab, account, species, editing, onEditing, onC
   const source = playerId ?? "device";
   useEffect(() => {
     let live = true;
-    const read = playerId && supabase ? fetchMyLog(supabase, playerId) : Promise.resolve().then(readGuestLog);
+    const read = playerId && supabase ? fetchMyLog(supabase, playerId, species) : Promise.resolve().then(readGuestLog);
     read
       .then((log) => { if (live) setLoaded({ log, from: source }); })
       .catch(() => { if (live) setFailed(attempt); });
     return () => { live = false; };
-  }, [playerId, supabase, source, attempt]);
+  }, [playerId, supabase, species, source, attempt]);
   const log = loaded?.from === source ? loaded.log : null;
   const status = log ? "ready" : failed === attempt ? "error" : "loading";
 
@@ -140,6 +133,7 @@ export default function GameHub({ tab, account, species, editing, onEditing, onC
 
   const [cardFor, setCardFor] = useState<string | null>(null);
   const cardRow = rows.find((r) => r.name === cardFor);
+  const [patch, setPatch] = useState<OpenPatch | null>(null);
 
   const closeRef = useRef(onClose);
   useEffect(() => { closeRef.current = onClose; }, [onClose]);
@@ -194,11 +188,12 @@ export default function GameHub({ tab, account, species, editing, onEditing, onC
             </div>
           </div>
         ) : (
-          <ProfilePage account={account} rows={rows} logState={logState} onEdit={() => onEditing(true)} onCard={setCardFor} onPlay={onClose} />
+          <ProfilePage account={account} rows={rows} logState={logState} onEdit={() => onEditing(true)} onPatch={setPatch} />
         ))}
       </div>
     </section>
 
+      {patch && <PatchDialog {...patch} onClose={() => setPatch(null)} />}
       {cardRow && (
         <CatchCardDialog
           inFrame
@@ -225,16 +220,6 @@ export default function GameHub({ tab, account, species, editing, onEditing, onC
 }
 
 const SCROLL = "[scrollbar-width:thin] [scrollbar-color:#31414F_transparent] overscroll-contain";
-
-function TierStars({ tier, className = "h-3.5 w-3.5" }: { tier: Tier; className?: string }) {
-  return (
-    <span aria-hidden="true" className="flex gap-0.5">
-      {TIERS.map((x) => (
-        <Star key={x.id} className={`fill-current ${className}`} style={{ color: x.stars <= tier.stars ? TIER_COLORS[tier.id].light : "#33434F" }} />
-      ))}
-    </span>
-  );
-}
 
 /** One mark per species, coloured by the best catch of it. */
 function Progress({ rows }: { rows: Row[] }) {
@@ -326,13 +311,6 @@ function LogPage({ rows, synced, onCard, onPlay, onProfile }: {
   );
 }
 
-/** Water the colour of the depth the fish lives at: bright near the surface, dark far down. */
-function waterFor(row: Row) {
-  const deep = Math.min(1, (row.minDepth + row.maxDepth) / 2 / 220);
-  const at = (a: number[], b: number[]) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * deep)).join(",")})`;
-  return `linear-gradient(180deg, ${at([40, 150, 172], [24, 78, 122])}, ${at([12, 74, 108], [8, 32, 62])})`;
-}
-
 function Fact({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
     <div>
@@ -412,9 +390,9 @@ function Notice({ text, children }: { text: string; children?: React.ReactNode }
 }
 
 function Avatar({ url, name, size }: { url?: string; name?: string; size: number }) {
-  const box = { width: size, height: size };
-  return url ? (
-    <img src={url} alt="" style={box} className="shrink-0 rounded-full border border-white/15 bg-[#1C2733] object-cover" />
+  const box = { width: size, height: size }, src = avatarSrc(url);
+  return src ? (
+    <img src={src} alt="" style={box} className="shrink-0 rounded-full object-cover" />
   ) : (
     <span aria-hidden="true" style={{ ...box, fontSize: size * 0.4 }} className="flex shrink-0 items-center justify-center rounded-full border border-white/15 bg-[#16323F] font-bold text-[#4DD0E1]">
       {name ? name.charAt(0).toUpperCase() : <User style={{ width: size * 0.5, height: size * 0.5 }} />}
@@ -423,42 +401,47 @@ function Avatar({ url, name, size }: { url?: string; name?: string; size: number
 }
 
 // --- PROFILE -------------------------------------------------------------------------
-function ProfilePage({ account, rows, logState, onEdit, onCard, onPlay }: {
-  account: HubAccount; rows: Row[]; logState: React.ReactNode; onEdit: () => void; onCard: (name: string) => void; onPlay: () => void;
+function ProfilePage({ account, rows, logState, onEdit, onPatch }: {
+  account: HubAccount; rows: Row[]; logState: React.ReactNode; onEdit: () => void; onPatch: (patch: OpenPatch) => void;
 }) {
   const { t } = useGameLanguage();
   const { user, hasProfile, profile, checking, supabase, message } = account;
   const caught = rows.filter((r) => r.record);
   const catches = caught.reduce((n, r) => n + r.record!.count, 0);
   const heaviest = [...caught].sort((a, b) => b.record!.best - a.record!.best)[0];
-  const share = (r: Row) => (r.record!.best - r.weightMin) / (r.weightMax - r.weightMin);
-  const wall = [...caught].sort((a, b) => share(b) - share(a)).slice(0, 3);
+  const special = ratingPatches(rows.length, caught.map((r) => ({ name: r.name, record: r.record!, best: { stars: r.tier!.stars, at: r.record!.bestAt } })));
 
-  const level = TITLES.findLastIndex((x) => caught.length >= x.min);
-  const next = TITLES[level + 1];
-  const from = TITLES[level].min;
+  const levels = levelsFor(rows.length);
+  const level = levels.findLast((x) => caught.length >= x.min)!;
+  const next = levels[level.n];
+  const metal = METAL_COLORS[level.metal].border;
+  const avatar = <Avatar url={profile?.avatarUrl} name={profile?.displayName} size={76} />;
 
   return (
     <div className={`h-full overflow-y-auto px-4 pb-6 desk:px-6 ${SCROLL}`}>
       <div className="mx-auto grid max-w-[1040px] gap-4 desk:grid-cols-[340px_1fr] desk:gap-6">
         <div className={`${CARD} flex flex-col gap-5 self-start p-5`}>
           <div className="flex items-center gap-4">
-            <Avatar url={profile?.avatarUrl} name={profile?.displayName} size={76} />
+            {logState ? avatar : <RankFrame level={level} size={76}>{avatar}</RankFrame>}
             <div className="min-w-0">
               <h3 className="break-words text-[22px] font-extrabold leading-tight text-white">{profile?.displayName || t("card.guest")}</h3>
               {profile?.state && <p className="mt-0.5 text-[14px] text-[#9AA9B8]">{profile.state}</p>}
-              {!logState && <p className="mt-1.5 text-[14px] font-bold text-[#FFB020]">{t(TITLES[level].key)}</p>}
             </div>
           </div>
 
           {!logState && (
-            <div>
-              <div aria-hidden="true" className="h-[8px] overflow-hidden rounded-full bg-[#1C2733]">
-                <div className="h-full rounded-full bg-[#FFB020]" style={{ width: next ? `${((caught.length - from) / (next.min - from)) * 100}%` : "100%" }} />
+            <div className="flex items-center gap-4">
+              <RankPatch level={level} width={96} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-[#9AA9B8]">{t("title.level", { n: level.n })}</p>
+                <p className="text-[19px] font-extrabold leading-tight" style={{ color: metal }}>{level.title}</p>
+                <div aria-hidden="true" className="mt-3 h-[8px] overflow-hidden rounded-full bg-[#1C2733]">
+                  <div className="h-full rounded-full" style={{ background: metal, width: next ? `${((caught.length - level.min) / (next.min - level.min)) * 100}%` : "100%" }} />
+                </div>
+                <p className="mt-2 text-[13px] leading-snug text-[#9AA9B8]">
+                  {next ? t("title.next", { n: next.min - caught.length, title: next.title }) : t("title.max")}
+                </p>
               </div>
-              <p className="mt-2 text-[13px] text-[#9AA9B8]">
-                {next ? t("title.next", { n: next.min - caught.length, title: t(next.key) }) : t("title.max")}
-              </p>
             </div>
           )}
 
@@ -494,37 +477,64 @@ function ProfilePage({ account, rows, logState, onEdit, onCard, onPlay }: {
             </dl>
 
             <div>
-              <h3 className="mb-3 text-[17px] font-bold text-white">{t("profile.wall")}</h3>
-              {wall.length === 0 ? (
-                <div className={`${CARD} flex flex-col items-center gap-4 px-6 py-10 text-center`}>
-                  <Fish aria-hidden="true" className="h-9 w-9 text-[#4DD0E1]" />
-                  <p className="max-w-[320px] text-[15px] leading-relaxed text-[#B8C4D0]">{t("profile.wallEmpty")}</p>
-                  <button type="button" className="fs-btn fs-btn-go" onClick={onPlay}>{t("log.goFish")}</button>
-                </div>
-              ) : (
-                <ul className="grid gap-3 min-[480px]:grid-cols-3">
-                  {wall.map((r) => (
-                    <li key={r.name}>
-                      <button
-                        type="button"
-                        onClick={() => onCard(r.name)}
-                        aria-label={`${r.name}, ${r.record!.best.toFixed(1)} kg, ${t(tierName(r.tier!))}. ${t("card.view")}`}
-                        className={`flex h-full w-full overflow-hidden rounded-[14px] border bg-[#0D141B] text-left transition-transform motion-safe:hover:-translate-y-0.5 active:scale-[0.98] min-[480px]:flex-col ${FOCUS}`}
-                        style={{ borderColor: `${TIER_COLORS[r.tier!.id].light}80` }}
-                      >
-                        <span className="flex w-[42%] shrink-0 items-center min-[480px]:w-full" style={{ background: waterFor(r) }}>
-                          <FishArt name={r.name} className="mx-auto my-3 h-[62px] w-[84%] desk:my-5 desk:h-[88px]" />
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 p-3.5">
-                          <span className="text-[14px] font-bold leading-tight text-white">{r.name}</span>
-                          <TierStars tier={r.tier!} />
-                          <span className="fs-num text-[17px] font-bold text-white">{r.record!.best.toFixed(1)}<span className="text-[13px] font-medium text-[#9AA9B8]"> kg</span></span>
-                        </span>
-                      </button>
+              <h3 className="text-[17px] font-bold text-white">{t("title.patches")}</h3>
+              <p className="mb-3 mt-1 text-[14px] text-[#9AA9B8]">{t("patch.hint")}</p>
+              <ol className={`${CARD} grid grid-cols-3 gap-x-1 gap-y-4 p-4 min-[380px]:grid-cols-4 desk:grid-cols-6 desk:p-5`}>
+                {levels.map((x) => {
+                  const earned = x.n <= level.n;
+                  const look = `flex h-full w-full flex-col items-center rounded-[10px] py-2 text-center ${x.n === level.n ? "bg-white/[0.07] ring-1 ring-white/25" : ""}`;
+                  const patch = (
+                    <>
+                      <RankPatch level={x} locked={!earned} width={70} />
+                      <span className={`mt-2 text-[13px] font-bold leading-tight ${earned ? "text-white" : "text-[#9AA9B8]"}`}>{x.title}</span>
+                      <span className="mt-1 flex items-center gap-[3px] whitespace-nowrap text-[12px] text-[#9AA9B8]">
+                        {earned ? t("title.level", { n: x.n }) : <><Lock aria-hidden="true" className="h-[11px] w-[11px]" />{t("title.need", { n: x.min })}</>}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={x.n} aria-current={x.n === level.n ? "true" : undefined} className="last:col-span-full last:mx-auto last:w-[124px]">
+                      {earned ? (
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => onPatch({ level: x, earned: earnedAt(x, caught.map((r) => ({ name: r.name, record: r.record! }))) })}
+                          className={`${look} cursor-pointer transition hover:bg-white/10 active:scale-[0.97] motion-reduce:transition-none ${FOCUS}`}
+                        >
+                          {patch}
+                        </button>
+                      ) : <div className={look}>{patch}</div>}
                     </li>
-                  ))}
-                </ul>
-              )}
+                  );
+                })}
+              </ol>
+            </div>
+
+            <div>
+              <h3 className="text-[17px] font-bold text-white">{t("patch.special")}</h3>
+              <p className="mb-3 mt-1 text-[14px] leading-relaxed text-[#9AA9B8]">{t("patch.starsHow", { n: rows.length })}</p>
+              <ul className={`${CARD} flex flex-wrap justify-center gap-y-4 px-2 py-4`}>
+                {special.map((p) => {
+                  const tier = TIERS[p.stars - 1], color = TIER_COLORS[tier.id].light, done = p.count >= p.total;
+                  const body = (
+                    <>
+                      <StarsPatch stars={p.stars} width={84} locked={!done} />
+                      <span className={`mt-1 text-[14px] font-bold leading-tight ${done ? "text-white" : "text-[#B8C4D0]"}`}>{p.title}</span>
+                      <span className="mt-1 text-[12px] font-semibold leading-tight" style={{ color }}>{t("patch.starsLevel", { n: p.stars, rating: t(tierName(tier)) })}</span>
+                      <span aria-hidden="true" className="mt-2 h-1.5 w-full max-w-[84px] overflow-hidden rounded-full bg-[#22303C]"><span className="block h-full rounded-full" style={{ width: `${(p.count / p.total) * 100}%`, background: color }} /></span>
+                      <span className="mt-1.5 text-[12px] leading-tight text-[#9AA9B8]">{t("patch.starsLeft", { n: p.count, total: p.total })}</span>
+                    </>
+                  );
+                  const box = "flex h-full w-full flex-col items-center rounded-[12px] px-1 py-2 text-center";
+                  return (
+                    <li key={p.stars} className="w-1/3 min-[560px]:w-1/5">
+                      {done
+                        ? <button type="button" aria-haspopup="dialog" onClick={() => onPatch({ level: p, earned: p.earned })} className={`${box} cursor-pointer transition hover:bg-white/10 active:scale-[0.97] motion-reduce:transition-none ${FOCUS}`}>{body}</button>
+                        : <div className={box}>{body}</div>}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           </div>
         )}
@@ -533,7 +543,7 @@ function ProfilePage({ account, rows, logState, onEdit, onCard, onPlay }: {
   );
 }
 
-function GoogleMark() {
+export function GoogleMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 48 48" className="h-[18px] w-[18px] shrink-0"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.5z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.5z" /></svg>
   );

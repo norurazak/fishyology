@@ -1,3 +1,5 @@
+import type { TierId } from "@/lib/catch-rating";
+
 // Text for the Jigging Master page in English (BI) and Bahasa Melayu (BM).
 //
 // Fish names, gender values and other data saved to Supabase stay in English, so
@@ -42,6 +44,7 @@ const en = {
   "sound.on": "Turn sound on",
   "sound.off": "Turn sound off",
   "cover.start": "Start the drop",
+  "cover.playingAs": "Playing as {name}",
   "cover.tagline": "51 species across Malaysian waters",
   "cover.line1": "Master the Ocean.",
   "cover.line2": "Conquer the Fight.",
@@ -222,18 +225,27 @@ const en = {
   "profile.species": "Species",
   "profile.catches": "Catches",
   "profile.heaviest": "Heaviest",
-  "profile.wall": "Best catches",
-  "profile.wallEmpty": "Your three best fish hang here. Go and land one.",
-  "title.0": "Deckhand",
-  "title.1": "Angler",
-  "title.2": "Skipper",
-  "title.3": "Reef Hunter",
-  "title.4": "Jigging Master",
+  "title.level": "Level {n}",
+  "title.patches": "Rank patches",
+  "patch.hint": "Tap a patch you've earned to see the date.",
+  "patch.earned": "Earned on {date}",
+  "patch.with": "Completed with {fish}",
+  "patch.count": "{n} different species caught",
+  "patch.start": "Every player starts with this one.",
+  "patch.special": "Special patches",
+  "patch.starsHow": "Land all {n} species at the same rating to earn its patch, from Common for Level 1 to Legendary for Level 5.",
+  "patch.starsDone": "All {n} species landed at the {rating} rating",
+  "patch.starsLevel": "Level {n}: {rating}",
+  "patch.starsLeft": "{n} of {total} species",
+  "patch.noDate": "Earned. The date wasn't saved.",
+  "title.need": "{n} species",
   "title.next": "{n} more species to become {title}",
   "title.max": "Every species caught. There is no higher title.",
 };
 
 export type GameStringKey = keyof typeof en;
+/** The string for a catch rating's name. */
+export const tierName = (tier: { id: TierId }): GameStringKey => `tier.${tier.id}`;
 
 const ms: Record<GameStringKey, string> = {
   "lang.label": "Bahasa",
@@ -267,6 +279,7 @@ const ms: Record<GameStringKey, string> = {
   "sound.on": "Hidupkan bunyi",
   "sound.off": "Matikan bunyi",
   "cover.start": "Mula melabuh",
+  "cover.playingAs": "Bermain sebagai {name}",
   "cover.tagline": "51 spesies di perairan Malaysia",
   "cover.line1": "Kuasai lautan.",
   "cover.line2": "Menangi pertarungan.",
@@ -439,13 +452,20 @@ const ms: Record<GameStringKey, string> = {
   "profile.species": "Spesies",
   "profile.catches": "Tangkapan",
   "profile.heaviest": "Paling berat",
-  "profile.wall": "Tangkapan terbaik",
-  "profile.wallEmpty": "Tiga ikan terbaik anda dipamerkan di sini. Pergi daratkan seekor.",
-  "title.0": "Awak-awak",
-  "title.1": "Pemancing",
-  "title.2": "Tekong",
-  "title.3": "Pemburu Karang",
-  "title.4": "Jigging Master",
+  "title.level": "Tahap {n}",
+  "title.patches": "Tampalan pangkat",
+  "patch.hint": "Ketik tampalan yang sudah diperoleh untuk melihat tarikhnya.",
+  "patch.earned": "Diperoleh pada {date}",
+  "patch.with": "Dilengkapkan dengan {fish}",
+  "patch.count": "{n} spesies berbeza ditangkap",
+  "patch.start": "Semua pemain bermula dengan tampalan ini.",
+  "patch.special": "Tampalan istimewa",
+  "patch.starsHow": "Daratkan kesemua {n} spesies pada penarafan yang sama untuk memperoleh tampalannya, dari Biasa bagi Tahap 1 hingga Legenda bagi Tahap 5.",
+  "patch.starsDone": "Kesemua {n} spesies didaratkan pada penarafan {rating}",
+  "patch.starsLevel": "Tahap {n}: {rating}",
+  "patch.starsLeft": "{n} daripada {total} spesies",
+  "patch.noDate": "Sudah diperoleh. Tarikhnya tidak disimpan.",
+  "title.need": "{n} spesies",
   "title.next": "{n} spesies lagi untuk menjadi {title}",
   "title.max": "Semua spesies sudah ditangkap. Tiada gelaran lebih tinggi.",
 };
